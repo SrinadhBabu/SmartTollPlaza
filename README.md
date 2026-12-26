@@ -1,28 +1,27 @@
 # Smart Toll Plaza
 
-[Paradox Mods • 0.9.2 beta](https://mods.paradoxplaza.com/mods/174451/Windows) | Cities Skylines II 1.7.x for Windows
+[Paradox Mods • 0.9.3 beta](https://mods.paradoxplaza.com/mods/174451/Windows) | Cities Skylines II 1.7.x for Windows
 
-Set tolls on existing roads without rebuilding your city. Choose booths for a stop, a gantry for moving traffic or digital collection where space is tight. No paid DLC or additional mods required by the code.
+Place toll booths and electronic gantries on existing roads in Cities Skylines II. No paid DLC or extra mods required by the code.
 
-**Experimental release 0.9.2**  
-This build has not been tested in game. Use a separate save. An earlier local build displayed pink materials. The rendering change is unverified. The cover is an illustration.
+## Getting started
+Open Smart Toll Plaza near the top left. Choose Pick road and click anywhere along a vehicle road. Check the highlighted lane positions at the segment midpoint. Confirm booths or a gantry. Short, steep, shared or curved sections may offer a compact sensor only. Right-click to cancel picking.
 
-## Place a toll
-Run the simulation, open Smart Toll Plaza at the upper left, select a road or center it on screen and choose Find road. Check the site marker before placing. Select the plaza number to cycle through your sites.
+Select a numbered toll marker to open its controls. Use Locate at the bottom of the dashboard with the standard city camera to center the view. The simulation must run to count traffic.
 
-- Overview shows traffic, queues, operating costs and net income.
-- Use Rates to set prices for cars, taxis, vans, buses, trucks and heavy freight. Emergency vehicles pass free.
-- Use Lanes to change how each lane collects tolls. Booth plazas offer stop, trucks stop, electronic and free passage.
-- Settings controls peak pricing, frequent driver discounts, optional payment failures and city treasury transfers. Treasury starts off. Transfers apply simulated net revenue without deducting individual driver funds.
+## Managing tolls
+- Overview shows vehicles, revenue, costs and queues.
+- Rates controls prices by vehicle type. Emergency vehicles pass free.
+- Lanes lets you change how each lane collects payment.
+- Settings includes peak pricing, discounts and optional city treasury transfers. Drivers do not lose individual funds.
 
-## Roads and limits
-Designed for streets and highways with eligible car lanes, including one-way, two-way and public transport roads. Short, steep, curved and shared-lane segments may use digital tolls only, with no physical structure. Choose a straight segment at least 44 metres long with clear shoulders for booths. No pedestrian-only paths, runways, forbidden lanes or segments shorter than 6 metres. Models may overlap roadside objects. Traffic stops and counting on very short sections may be unreliable. No toll-aware routing or actual lane closure.
+## Saving and compatibility
+Save city layout manually before leaving. Restore layout in an empty session using the same city name. This stores up to 12 sites locally, with one layout per city name. Statistics reset. Road edits can prevent restoration. Keep only one copy installed.
 
-## Saving
-Up to 12 sites. Choose Save city layout before leaving. Restore layout after loading the city with the simulation running. One local layout per city name, shared across saves. Statistics reset. Edited roads may block restoration. Avoid running multiple toll mods together.
+## Beta 0.9.3
+Untested in game. Use a separate save. The cover is an illustration. Rendering, overlap with scenery and traffic stops remain unverified. Markers are independent of the 3D materials. Vehicle lanes are required. Segments under 6 m, runways and pedestrian-only roads are unsupported. Very short roads may miss vehicles. No automatic widening or toll-aware routing.
 
-## Source and feedback
-[Browse the source and build instructions](https://github.com/SrinadhBabu/SmartTollPlaza). [Report an issue](https://github.com/SrinadhBabu/SmartTollPlaza/issues) with the road type, game version and steps to reproduce it. Avoid sharing personal data.
+[Share feedback](https://forum.paradoxplaza.com/forum/threads/smart-toll-plaza-beta.1957257/) or [report a problem](https://github.com/SrinadhBabu/SmartTollPlaza/issues) with the road type and game version.
 
 ## Build from source
 
@@ -34,10 +33,10 @@ Use PowerShell 7 with the bundled Microsoft.CodeAnalysis assemblies and your own
 
 The output is Package/SmartTollPlaza.dll. Game libraries are not redistributed. Build output may vary with compiler and game versions.
 
-The local DLL submitted for version 0.9.2 has this SHA-256 checksum.
+The local DLL submitted for version 0.9.3 has this SHA-256 checksum.
 
 ~~~text
-958B05B294F213AE132406F7B2A4F96986E31E2F307E733B093E014AFC3360DD
+79D82DC2757DC057C598E89FA7D5A5E89075750DEEDE7EBA4081882D11C0E80C
 ~~~
 
 ## Code guide
@@ -47,3 +46,4 @@ The local DLL submitted for version 0.9.2 has this SHA-256 checksum.
 - Plaza.cs draws the dashboard and plaza models.
 
 Layouts are written under ModsData/SmartTollPlaza in the game's persistent data folder. The mod has no network client or telemetry.
+

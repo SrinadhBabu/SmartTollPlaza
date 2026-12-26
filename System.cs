@@ -7,14 +7,18 @@ using UnityEngine;
 using N=Game.Net;
 using V=Game.Vehicles;
 using Money=Game.City.PlayerMoney;
-[assembly:System.Reflection.AssemblyVersion("0.9.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.9.3.0")]
 namespace SmartTollPlaza {
 public class Mod:Game.Modding.IMod{
  public void OnLoad(UpdateSystem u){
+  u.UpdateAt<TollControls>(SystemUpdatePhase.UIUpdate);
   u.UpdateBefore<Tolls,Game.Simulation.CarMoveSystem>(SystemUpdatePhase.GameSimulation);
   u.UpdateAfter<Release,Game.Simulation.CarMoveSystem>(SystemUpdatePhase.GameSimulation);
  }
  public void OnDispose(){Tolls.Hide();}
+}
+public partial class TollControls:GameSystemBase{
+ protected override void OnUpdate(){World.GetExistingSystemManaged<Tolls>()?.Controls();}
 }
 public partial class Release:GameSystemBase{
  protected override void OnUpdate(){World.GetExistingSystemManaged<Tolls>()?.Undo();}
@@ -34,7 +38,7 @@ public partial class Tolls:GameSystemBase{
  EntityQuery roads,bank;
  internal List<Gate> gates=new List<Gate>();
  internal Gate preview;internal int current,tick,detail=1;internal bool live;
- internal string note="Center a road or select it in the city.";
+ internal string note="Choose Pick road, then click a road.";
  internal int command;internal long deposited;
  struct Cap {public Entity e;public float before,limit;}
  List<Cap> caps=new List<Cap>();
@@ -47,7 +51,7 @@ public partial class Tolls:GameSystemBase{
  }
  public static void Hide(){if(ui!=null)UnityEngine.Object.Destroy(ui.gameObject);ui=null;}
  protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose p,GameMode m){
-  base.OnGameLoadingComplete(p,m);ClearModels();cityName="";Hide();caps.Clear();gates.Clear();preview=null;current=tick=command=0;live=fault=false;deposited=0;
+  base.OnGameLoadingComplete(p,m);playing=m==GameMode.Game;note="Choose Pick road, then click a road.";ClearModels();cityName="";Hide();caps.Clear();gates.Clear();preview=null;current=tick=command=0;live=fault=false;deposited=0;
  }
  protected override void OnDestroy(){Undo();ClearModels();Hide();base.OnDestroy();}
  internal void Undo(){
@@ -80,23 +84,45 @@ public partial class Tolls:GameSystemBase{
   Vector3 right=Vector3.Cross(Vector3.up,Direction(curve));
   g.lanes.Sort((x,y)=>Vector3.Dot(x.center-y.center,right).CompareTo(0f));return g;
  }
+ internal Vector2 target;
+ internal bool playing;
  void Find(){
   preview=null;var cam=Camera.main;if(cam==null){note="Switch to the city camera.";return;}
-  var select=World.GetExistingSystemManaged<Game.UI.InGame.SelectedInfoUISystem>();
-  var chosen=select==null?Entity.Null:select.selectedEntity;
-  if(Valid(chosen)&&EntityManager.HasComponent<N.Road>(chosen))preview=Inspect(chosen);
-  if(preview==null){
-   float best=.055f;
-   using(var list=roads.ToEntityArray(Allocator.Temp)){
-    for(int j=0;j<list.Length;j++){
-     var e=list[j];var pt=cam.WorldToViewportPoint(Mid(EntityManager.GetComponentData<N.Curve>(e)));
-     if(pt.z<=0||pt.z>1200)continue;
-     float score=new Vector2((pt.x-.5f)*cam.aspect,pt.y-.5f).magnitude;
-     if(score>=best)continue;var gate=Inspect(e);if(gate!=null){best=score;preview=gate;}
+  float best=52f*52f;
+  using(var list=roads.ToEntityArray(Allocator.Temp)){
+   for(int j=0;j<list.Length;j++){
+    var e=list[j];var curve=EntityManager.GetComponentData<N.Curve>(e);
+    if(Vector3.Distance(cam.transform.position,Mid(curve))>4000+curve.m_Length)continue;
+    var b=curve.m_Bezier;
+    var prev=cam.WorldToScreenPoint((Vector3)b.a);
+    float score=float.MaxValue;
+    for(int k=1;k<=12;k++){
+     float t=k/12f,u=1-t;
+     var p=cam.WorldToScreenPoint((Vector3)(u*u*u*b.a+3*u*u*t*b.b+3*u*t*t*b.c+t*t*t*b.d));
+     if(p.z>0&&prev.z>0){
+      Vector2 delta=(Vector2)(p-prev),q=target-(Vector2)prev;
+      float f=Mathf.Clamp01(Vector2.Dot(q,delta)/Mathf.Max(.001f,delta.sqrMagnitude));
+      score=Mathf.Min(score,(q-f*delta).sqrMagnitude);
+     }
+     prev=p;
     }
+    if(score>=best)continue;
+    var g=Inspect(e);if(g==null)continue;
+    preview=g;best=score;
    }
   }
-  note=preview==null?"Aim at the midpoint of a road with motor traffic.":preview.lanes.Count+" lanes found. Confirm the marker before placing.";
+  if(preview==null){note="No road nearby. Pick road and click closer.";return;}
+  int found=gates.FindIndex(g=>g.road==preview.road);
+  if(found>=0){current=found;preview=null;note="Selected existing toll "+(found+1);return;}
+  note=preview.lanes.Count+" lanes  /  "+(preview.compact?"Compact electronic site":"Choose booths or gantry");
+ }
+ internal void Controls(){
+  if(!playing)return;
+  try{
+   if(ui==null){var go=new GameObject("Smart Toll Plaza");UnityEngine.Object.DontDestroyOnLoad(go);ui=go.AddComponent<Desk>();ui.sys=this;}
+   if(cityName=="")cityName=World.GetExistingSystemManaged<Game.City.CityConfigurationSystem>()?.cityName??"";
+   if(command!=0)Commands();
+  }catch(Exception ex){command=0;note="Could not apply action. Pick the road again.";Debug.LogWarning("Toll controls: "+ex);}
  }
  string LayoutFile(){
   if(string.IsNullOrWhiteSpace(cityName))throw new InvalidOperationException("City name unavailable");
@@ -148,6 +174,14 @@ public partial class Tolls:GameSystemBase{
  void Commands(){
   int cmd=command;command=0;
   if(cmd==5||cmd==6){Layout(cmd==5);return;}if(cmd==1){Find();return;}
+  if(cmd==7&&gates.Count>0){
+   var cameras=World.GetExistingSystemManaged<Game.Rendering.CameraUpdateSystem>();
+   if(cameras==null||cameras.orbitCameraController==null){note="Use the regular city camera.";return;}
+   var orbit=cameras.orbitCameraController;
+   if(!object.ReferenceEquals(cameras.activeCameraController,orbit)){note="Switch to the regular city camera.";return;}
+   orbit.pivot=gates[current].center;orbit.zoom=Mathf.Min(orbit.zoom,110f);
+   note="Centered on toll "+(current+1);return;
+  }
   if(cmd==4&&gates.Count>0){var old=gates[current];if(old.model!=null)UnityEngine.Object.Destroy(old.model);gates.RemoveAt(current);current=0;note="Plaza removed.";return;}
   if((cmd!=2&&cmd!=3)||preview==null)return;
   var g=Inspect(preview.road);preview=null;
@@ -210,9 +244,6 @@ public partial class Tolls:GameSystemBase{
   if(fault)return;
   try{
    Undo();tick++;
-   if(ui==null){var go=new GameObject("Smart Toll Plaza");UnityEngine.Object.DontDestroyOnLoad(go);ui=go.AddComponent<Desk>();ui.sys=this;}
-   if(cityName=="")cityName=World.GetExistingSystemManaged<Game.City.CityConfigurationSystem>()?.cityName??"";
-   if(command!=0)Commands();
    if(gates.Count==0)return;
    var clock=World.GetExistingSystemManaged<Game.Simulation.TimeSystem>();if(clock==null)return;now=clock.GetCurrentDateTime();int net=0;
    for(int i=gates.Count-1;i>=0;i--){
@@ -229,6 +260,9 @@ public partial class Tolls:GameSystemBase{
  }
 }
 }
+
+
+
 
 
 

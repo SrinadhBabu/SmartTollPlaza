@@ -105,7 +105,7 @@ public class Desk:MonoBehaviour {
   if(sys==null)return;
   var cam=Camera.main;if(cam==null)return;
   foreach(var g in sys.gates){
-   if(g.compact)continue;bool near=Vector3.Distance(cam.transform.position,g.center)<350+350*sys.detail;
+   bool near=Vector3.Distance(cam.transform.position,g.center)<350+350*sys.detail;
    if(!near){if(g.model!=null)g.model.SetActive(false);continue;}
    if(g.model==null){if(!EnsureFinish())return;Build(g);}
    if(!g.model.activeSelf)g.model.SetActive(true);
@@ -141,15 +141,46 @@ public class Desk:MonoBehaviour {
  bool Switch(int y,string name,bool value){
   Text(20,y,286,name);return Btn(322,y,76,value?"On":"Off",value)?!value:value;
  }
+ bool picking;
+ void Markers(){
+  var cam=Camera.main;if(cam==null)return;
+  for(int i=0;i<sys.gates.Count;i++){
+   var g=sys.gates[i];var v=cam.WorldToScreenPoint(g.center);
+   if(v.z<=0||v.z>4000)continue;
+   float x=v.x,y=Screen.height-v.y;
+   if(shown&&panel.Contains(new Vector2(x,y-38)))continue;
+   Fill(x-2,y-24,4,24,mint);Fill(x-5,y-4,10,8,mint);
+   if(Btn(x-47,y-54,94,"TOLL  "+(i+1),shown&&sys.current==i)){
+    if(!shown){panel.x=Screen.width-440;panel.y=108;}
+    shown=true;sys.current=i;offset=page=0;picking=confirm=false;sys.preview=null;sys.note="Selected toll "+(i+1);
+   }
+  }
+  if(sys.preview==null)return;
+  foreach(var l in sys.preview.lanes){
+   var v=cam.WorldToScreenPoint(l.center);if(v.z>0)Fill(v.x-6,Screen.height-v.y-6,12,12,mint);
+  }
+  var c=cam.WorldToScreenPoint(sys.preview.center);
+  if(c.z>0){
+   float x=Mathf.Clamp(c.x,66,Screen.width-66),y=Mathf.Clamp(Screen.height-c.y,60,Screen.height-10);
+   Fill(x-60,y-47,120,32,navy);Text(x-44,y-45,108,"NEW SITE",15,true);
+  }
+ }
  void OnGUI(){
   if(sys==null)return;
   if(label==null)label=new GUIStyle(GUI.skin.label){clipping=TextClipping.Clip,wordWrap=false};
-  if(Btn(24,62,158,shown?"Close tolls":"Smart Toll Plaza",true))shown=!shown;
-  if(!shown)return;
-  Text(Screen.width/2-6,Screen.height/2-14,24,"+",18,true);
-  if(sys.preview!=null&&Camera.main!=null){
-   var v=Camera.main.WorldToScreenPoint(sys.preview.center);
-   if(v.z>0){Fill(v.x-53,Screen.height-v.y-15,106,30,navy);Text(v.x-37,Screen.height-v.y-14,90,"TOLL SITE",14,true);}
+  if(!shown){
+   if(Btn(80,14,158,"Smart Toll Plaza",true)){shown=true;panel.x=Screen.width-440;panel.y=108;}
+   if(!shown){Markers();return;}
+  }
+  Markers();
+  var ev=Event.current;
+  if(picking){
+   Fill(Screen.width/2-170,76,340,36,navy);Text(Screen.width/2-152,80,324,"Click a road   /   Right-click to cancel",15,true);
+   if(ev.type==EventType.KeyDown&&ev.keyCode==KeyCode.Escape){picking=false;ev.Use();}
+   if(ev.type==EventType.MouseDown&&!panel.Contains(ev.mousePosition)&&ev.button<=1){
+    if(ev.button==0){sys.target=new Vector2(ev.mousePosition.x,Screen.height-ev.mousePosition.y);sys.command=1;}
+    picking=false;ev.Use();
+   }
   }
   panel.x=Mathf.Clamp(panel.x,0,Mathf.Max(0,Screen.width-panel.width));panel.y=Mathf.Clamp(panel.y,0,Mathf.Max(0,Screen.height-panel.height));
   panel=GUI.Window(675413,panel,Draw,"",GUIStyle.none);
@@ -157,25 +188,25 @@ public class Desk:MonoBehaviour {
  void Draw(int id){
   Fill(0,0,416,510,navy);Fill(0,0,416,3,mint);
   Text(18,12,270,"Smart Toll Plaza",20,true);
-  if(Btn(358,10,40,"X"))shown=false;
+  if(Btn(358,10,40,"X")){shown=false;picking=false;sys.preview=null;confirm=false;}
   Text(18,46,384,sys.note,12,false,true);
   if(sys.preview!=null){
-   if(!sys.preview.compact&&Btn(18,81,144,"Place booths",true))sys.command=2;
-   if(Btn(168,81,146,sys.preview.compact?"Digital toll":"Gantry",true))sys.command=3;
+   if(Btn(18,81,144,sys.preview.compact?"Place sensor":"Place booths",true)){sys.command=sys.preview.compact?3:2;page=offset=0;confirm=false;}
+   if(Btn(168,81,146,sys.preview.compact?"Pick again":"Gantry",true)){if(sys.preview.compact){sys.preview=null;picking=true;}else{sys.command=3;page=offset=0;confirm=false;}}
    if(Btn(320,81,78,"Cancel"))sys.preview=null;
   }else{
-   if(Btn(18,81,181,"+  Find road",true))sys.command=1;
+   if(Btn(18,81,181,picking?"Cancel picking":"+  Pick road",true)){picking=!picking;confirm=false;sys.note=picking?"Click the road anywhere along its length.":"Selection canceled.";}
    if(sys.gates.Count==0){if(Btn(207,81,191,"Restore layout"))sys.command=6;}
-   else if(Btn(207,81,191,"Plaza "+(sys.current+1)+" of "+sys.gates.Count+"    >")){sys.current=(sys.current+1)%sys.gates.Count;offset=0;confirm=false;}
+   else if(sys.gates.Count==1){if(Btn(207,81,191,"Show toll 1")){page=0;sys.command=7;}}else if(Btn(207,81,191,"Plaza "+(sys.current+1)+" of "+sys.gates.Count+"    >")){sys.current=(sys.current+1)%sys.gates.Count;offset=0;confirm=false;sys.command=7;}
   }
   if(sys.gates.Count==0){
    Text(20,149,380,"Add your first toll",20,true);
-   Text(20,200,380,"1   Run the simulation and center a road.");
-   Text(20,240,380,"2   Choose Find road and check the marker.");
-   Text(20,280,380,"3   Pick a collection method.");
+   Text(20,200,380,"1   Choose Pick road above.");
+   Text(20,240,380,"2   Click anywhere along a road.");
+   Text(20,280,380,"3   Check the marker and confirm the toll.");
    Fill(18,344,380,101,card);
    Text(30,353,350,"Tight street or shared lane?",15,true);
-   Text(30,383,350,"Digital tolls collect without placing a structure.",13,false,true);
+   Text(30,383,350,"A compact sensor collects without stops.",13,false,true);
    Text(30,409,350,"Use a long straight road for physical booths.",13,false,true);
   }else{
    var g=sys.gates[sys.current];var a=g.cash;
@@ -213,11 +244,13 @@ public class Desk:MonoBehaviour {
     for(int i=0;i<3;i++)if(Btn(18+i*128,364,124,quality[i],sys.detail==i))sys.detail=i;
     if(Btn(18,410,380,confirm?"Confirm removal":"Remove this plaza")){if(confirm)sys.command=4;confirm=!confirm;}
    }
-   Text(18,462,190,g.compact?"Digital toll":g.canopy?"Booth plaza":"Electronic gantry",14,true);
+   if(Btn(18,460,180,g.compact?"Locate sensor":g.canopy?"Locate booths":"Locate gantry"))sys.command=7;
    if(Btn(206,460,192,"Save city layout",true))sys.command=5;
   }
   GUI.DragWindow(new Rect(0,0,350,44));
  }
 }
 }
+
+
 
