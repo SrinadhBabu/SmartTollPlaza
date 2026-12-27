@@ -1,11 +1,40 @@
 using UnityEngine;
+using System.Collections.Generic;
+using HD=UnityEngine.Rendering.HighDefinition;
 namespace SmartTollPlaza {
+public class PlazaMeshes:MonoBehaviour{
+ public List<Mesh> owned=new List<Mesh>();
+ void OnDestroy(){foreach(var m in owned)if(m!=null)Destroy(m);}
+}
 public class Desk:MonoBehaviour {
+ readonly Dictionary<Color,List<CombineInstance>> batches=new Dictionary<Color,List<CombineInstance>>();
+ Transform root;
+ Mesh cube;
+ bool movable;
+ void Bake(){
+  var owner=root.gameObject.AddComponent<PlazaMeshes>();
+  foreach(var group in batches){
+   var obj=new GameObject("Architectural detail");obj.transform.SetParent(root,false);
+   var mesh=new Mesh();owner.owned.Add(mesh);mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
+   mesh.CombineMeshes(group.Value.ToArray(),true,true);
+   obj.AddComponent<MeshFilter>().sharedMesh=mesh;
+   var r=obj.AddComponent<MeshRenderer>();r.sharedMaterial=finish;Paint(r,group.Key);
+  }
+  batches.Clear();
+ }
+ void Part(Transform t,Vector3 pos,Vector3 size,Color color,Quaternion rot){
+  List<CombineInstance> list;
+  if(!batches.TryGetValue(color,out list))batches[color]=list=new List<CombineInstance>();
+  list.Add(new CombineInstance{mesh=cube,transform=root.worldToLocalMatrix*t.localToWorldMatrix*Matrix4x4.TRS(pos,rot,size)});
+ }
+ void Beam(Transform t,Vector3 a,Vector3 b,float width,Color color){
+  Part(t,(a+b)*.5f,new Vector3(width,width,(b-a).magnitude),color,Quaternion.FromToRotation(Vector3.forward,b-a));
+ }
  internal Tolls sys;
  bool shown;
- Rect panel=new Rect(24,106,416,510);
+ Rect panel=new Rect(24,106,464,560);
 
- static string[] modes={"Electronic","Stop","Trucks stop","Free"};
+ static string[] modes={"Auto pass","Manual","Freight","Free"};
  Material finish;
  bool unavailable;
  bool EnsureFinish(){
@@ -25,8 +54,9 @@ public class Desk:MonoBehaviour {
   Debug.LogError("Smart Toll Plaza: no supported HDRP material found.");
   return false;
  }
- void OnDestroy(){if(finish!=null)Destroy(finish);}
+ void OnDestroy(){if(finish!=null)Destroy(finish);if(cube!=null)Destroy(cube);}
  Renderer Box(Transform p,Vector3 pos,Vector3 size,Color color){
+  if(!movable){Part(p,pos,size,color,Quaternion.identity);return null;}
   var o=GameObject.CreatePrimitive(PrimitiveType.Cube);
   var c=o.GetComponent<Collider>();c.enabled=false;Destroy(c);
   o.transform.SetParent(p,false);o.transform.localPosition=pos;o.transform.localScale=size;
@@ -34,7 +64,7 @@ public class Desk:MonoBehaviour {
  }
  static readonly MaterialPropertyBlock tint=new MaterialPropertyBlock();
  static void Paint(Renderer r,Color color){
-  tint.Clear();tint.SetColor("_UnlitColor",color);tint.SetColor("_BaseColor",color);r.SetPropertyBlock(tint);
+  tint.Clear();if(color.maxColorComponent>1)tint.SetColor("_EmissiveColor",color*18f);tint.SetColor("_UnlitColor",color);tint.SetColor("_BaseColor",color);r.SetPropertyBlock(tint);
  }
  void Cabin(Transform t,float x){
   var steel=new Color(.13f,.17f,.21f);var cream=new Color(.86f,.87f,.82f);
@@ -51,55 +81,111 @@ public class Desk:MonoBehaviour {
    Box(p,new Vector3(0,.65f,side*3.9f),new Vector3(.23f,.85f,.23f),amber);
    Box(p,new Vector3(0,.85f,side*3.9f),new Vector3(.24f,.14f,.24f),steel);
   }
+  Box(p,new Vector3(0,2.44f,-1.1f),new Vector3(.68f,.07f,.09f),new Color(4,3.5f,2.5f));
+  Box(p,new Vector3(0,1.96f,-1.07f),new Vector3(.85f,.04f,.04f),steel);
+  Box(p,new Vector3(0,1.86f,-1.08f),new Vector3(.04f,1.2f,.04f),steel);
   Box(p,new Vector3(0,2.56f,0),new Vector3(1.15f,.16f,2.52f),steel);
   Box(p,new Vector3(0,2.67f,0),new Vector3(1.1f,.07f,2.45f),cream);
   Box(p,new Vector3(0,.85f,-4.75f),new Vector3(.75f,1.25f,.22f),amber);
   for(int i=0;i<3;i++)Box(p,new Vector3(0,.46f+i*.36f,-4.76f),new Vector3(.76f,.15f,.24f),steel);
  }
+ static readonly Color ink=new Color(.045f,.085f,.12f),silver=new Color(.64f,.73f,.76f),gold=new Color(1,.56f,.05f),teal=new Color(.035f,.29f,.31f),warm=new Color(4.5f,3.8f,2.9f),cyan=new Color(.25f,3.5f,3.9f);
+ static readonly Dictionary<char,string> glyph=new Dictionary<char,string>{
+  {'T',"111010010010010"},{'O',"111101101101111"},{'L',"100100100100111"},
+  {'P',"110101110100100"},{'A',"010101111101101"},{'S',"111100111001111"},
+  {'F',"111100110100100"},{'R',"110101110101101"},{'E',"111100110100111"}};
+ void Sign(Transform t,string word,float z,Color c){
+  for(int i=0;i<word.Length;i++)for(int k=0;k<15;k++)if(glyph[word[i]][k]=='1')
+   Box(t,new Vector3((i*4+k%3-7)*.096f,5.89f-k/3*.091f,z),new Vector3(.088f,.083f,.044f),c);
+ }
  void Build(Gate g){
-  g.model=new GameObject("Toll plaza");
-  g.model.transform.position=g.center;
-  var teal=new Color(.03f,.27f,.29f);var gold=new Color(1,.65f,.04f);
-  foreach(var l in g.lanes){
-   var t=new GameObject("Lane").transform;t.SetParent(g.model.transform,false);
-   t.position=l.center;t.rotation=Quaternion.LookRotation(l.forward);
-      float z=g.canopy?5f:.45f;
-   float span=4f;
-   foreach(var other in g.lanes)if(other!=l)span=Mathf.Min(span,Vector3.Distance(other.center,l.center));
-   span=Mathf.Clamp(span,3,4);
-   if(g.canopy){
-    bool left=false,right=false;
-    foreach(var other in g.lanes)if(other!=l){
-     float offset=Vector3.Dot(other.center-l.center,t.right);
-     if(Mathf.Abs(offset)>span+.55f)continue;
-     if(offset<0)left=true;else right=true;
-    }
-    if(!left)Cabin(t,-span*.5f-.46f);
-    if(!right)Cabin(t,span*.5f+.46f);
-    else if(span>=3.85f)Cabin(t,span*.5f);
-    var dark=new Color(.08f,.12f,.15f);
-    Box(t,new Vector3(0,5.29f,-z),new Vector3(2.25f,.89f,.23f),dark);
-    Box(t,new Vector3(0,5.34f,-z-.12f),new Vector3(2.12f,.7f,.04f),teal);
-    foreach(int side in new[]{-1,1}){
-     Box(t,new Vector3(side*span*.46f,5.44f,0),new Vector3(.13f,.27f,9.92f),dark);
-     Box(t,new Vector3(side*.95f,5.53f,-1),new Vector3(.15f,.12f,2.1f),Color.white);
-     Box(t,new Vector3(side*.78f,5.31f,-z-.16f),new Vector3(.14f,.45f,.05f),Color.white);
-     Box(t,new Vector3(side*.78f,5.31f,-z-.19f),new Vector3(.16f,.13f,.04f),gold);
-    }
-    Box(t,new Vector3(0,5.31f,3),new Vector3(.44f,.4f,.62f),dark);
-    Box(t,new Vector3(0,5.29f,2.67f),new Vector3(.24f,.2f,.085f),Color.black);
-    Box(t,new Vector3(0,6.1f,0),new Vector3(span-.08f,.16f,9.8f),new Color(.72f,.76f,.78f));
+  if(cube==null){
+   var vertices=new List<Vector3>();var tris=new List<int>();var uv=new List<Vector2>();
+   foreach(var n in new[]{Vector3.forward,Vector3.back,Vector3.left,Vector3.right,Vector3.up,Vector3.down}){
+    var u=Mathf.Abs(n.y)>.5f?Vector3.right:Vector3.up;var v=Vector3.Cross(n,u);int i=vertices.Count;
+    vertices.Add((n-u-v)*.5f);vertices.Add((n+u-v)*.5f);vertices.Add((n+u+v)*.5f);vertices.Add((n-u+v)*.5f);
+    tris.AddRange(new[]{i,i+1,i+2,i,i+2,i+3});uv.AddRange(new[]{Vector2.zero,Vector2.right,Vector2.one,Vector2.up});
    }
-   Box(t,new Vector3(0,5.8f,0),new Vector3(span,.42f,z*2),teal);
-   Box(t,new Vector3(0,6,0),new Vector3(span,.07f,z*2+.02f),gold);
-   foreach(int s in new[]{-1,1})Box(t,new Vector3(s*span*.49f,2.8f,0),new Vector3(.14f,5.6f,.2f),Color.gray);
-   l.lamp=Box(t,new Vector3(0,g.canopy?5.3f:5.55f,-z-.22f),new Vector3(.75f,.23f,.14f),Color.green);
-   if(!g.canopy)continue;
-   Box(t,new Vector3(-span*.45f,.74f,1.5f),new Vector3(.34f,1.48f,.48f),gold);
-   l.arm=new GameObject("Pivot").transform;l.arm.SetParent(t,false);l.arm.localPosition=new Vector3(-span*.45f,1,1.5f);
-   Box(l.arm,new Vector3(1.4f,0,0),new Vector3(2.8f,.11f,.08f),Color.white);
-   for(int i=0;i<5;i++)Box(l.arm,new Vector3(.3f+.55f*i,0,0),new Vector3(.23f,.12f,.09f),Color.red);
+   cube=new Mesh();cube.SetVertices(vertices);cube.SetUVs(0,uv);cube.SetTriangles(tris,0);cube.RecalculateNormals();cube.RecalculateTangents();
   }
+  g.model=new GameObject("Toll plaza");root=g.model.transform;root.position=g.center;batches.Clear();movable=false;
+  var posts=new List<Vector3>();
+  foreach(var l in g.lanes){
+   var t=new GameObject("Lane").transform;t.SetParent(root,false);t.position=l.center;t.rotation=Quaternion.LookRotation(l.forward);
+   float left=2.1f,right=2.1f;bool edgeL=true,edgeR=true;
+   foreach(var n in g.lanes)if(n!=l){
+    var pos=t.InverseTransformPoint(n.center);
+    if(Mathf.Abs(pos.z)>4||Mathf.Abs(pos.x)>5.25f)continue;
+    if(pos.x<0){left=Mathf.Min(left,-pos.x*.5f);edgeL=false;}else{right=Mathf.Min(right,pos.x*.5f);edgeR=false;}
+   }
+   float width=left+right,x=(right-left)*.5f;
+   bool booth=l.mode==1||l.mode==2;
+   float z=g.compact?1.65f:g.canopy?5.4f:2.75f;
+   for(int j=0;j<12;j++){
+    float z0=z*(j/6f-1),z1=z*((j+1)/6f-1);
+    float y0=6.3f+.72f*(1-z0*z0/(z*z)),y1=6.3f+.72f*(1-z1*z1/(z*z));
+    var rot=Quaternion.Euler(-Mathf.Atan2(y1-y0,z1-z0)*Mathf.Rad2Deg,0,0);
+    Part(t,new Vector3(x,(y0+y1)/2,(z0+z1)/2),new Vector3(width+.035f,.16f,new Vector2(z1-z0,y1-y0).magnitude+.025f),silver,rot);
+    if(j%2==0)Box(t,new Vector3(x,y0+.09f,z0),new Vector3(width,.05f,.07f),ink);
+    foreach(float side in new[]{-left+.08f,right-.08f}){
+     Beam(t,new Vector3(side,y0-.13f,z0),new Vector3(side,y1-.13f,z1),.13f,teal);
+     if(j%2==0)Beam(t,new Vector3(side,5.98f,z0),new Vector3(side,y1-.15f,z1),.065f,ink);
+    }
+   }
+   foreach(float side in new[]{-left+.08f,right-.08f}){
+    Box(t,new Vector3(side,5.97f,0),new Vector3(.13f,.16f,2*z),ink);
+    if((side<0&&!edgeL)||(side>0&&!edgeR))continue;
+    foreach(float f in new[]{-.58f,.58f}){
+     Box(t,new Vector3(side,3,z*f),new Vector3(.26f,6,.28f),ink);
+     Box(t,new Vector3(side,.48f,z*f),new Vector3(.42f,.96f,.48f),silver);
+     Beam(t,new Vector3(side,4.95f,z*f),new Vector3(side,6,z*f-.95f),.16f,ink);
+     Beam(t,new Vector3(side,4.95f,z*f),new Vector3(side,6,z*f+.95f),.16f,ink);
+    }
+   }
+   if(g.canopy){
+    foreach(float side in new[]{-left,right}){
+     bool edge=side<0?edgeL:edgeR;
+     if(!edge&&Mathf.Abs(side)<1.86f)continue;
+     float px=side+(edge?Mathf.Sign(side)*.48f:0);
+     var point=t.TransformPoint(new Vector3(px,0,0));
+     if(!posts.Exists(v=>Vector3.Distance(v,point)<1.4f)){Cabin(t,px);posts.Add(point);}
+    }
+   }
+   foreach(int dir in new[]{-1,1}){
+    Box(t,new Vector3(x,6.13f,dir*z),new Vector3(width,.47f,.22f),teal);
+    Box(t,new Vector3(x,6.31f,dir*(z+.13f)),new Vector3(width,.075f,.05f),gold);
+    Box(t,new Vector3(x,5.96f,dir*(z+.13f)),new Vector3(width,.04f,.045f),warm);
+    Box(t,new Vector3(.95f*dir,5.84f,0),new Vector3(.2f,.12f,z*1.25f),warm);
+   }
+   Box(t,new Vector3(0,5.68f,-z-.18f),new Vector3(2.75f,.78f,.17f),ink);
+   Sign(t,booth?"TOLL":l.mode==3?"FREE":"PASS",-z-.28f,booth?warm:cyan);
+   Box(t,new Vector3(.68f,5.44f,z*.68f),new Vector3(.44f,.33f,.72f),ink);
+   Box(t,new Vector3(.68f,5.44f,z*.68f-.37f),new Vector3(.26f,.16f,.05f),cyan);
+   l.arm=null;l.downlight=null;
+   if(booth){
+    float pivot=-left+.18f;
+    Box(t,new Vector3(pivot,.76f,1.8f),new Vector3(.36f,1.52f,.42f),gold);
+    Box(t,new Vector3(pivot,1.34f,1.56f),new Vector3(.28f,.26f,.12f),ink);
+    Box(t,new Vector3(pivot,1.34f,1.49f),new Vector3(.18f,.12f,.04f),cyan);
+    Box(t,new Vector3(pivot,1.03f,-2),new Vector3(.29f,2.06f,.25f),ink);
+    Box(t,new Vector3(pivot,1.58f,-2.15f),new Vector3(.19f,.25f,.07f),cyan);
+    l.arm=new GameObject("Barrier").transform;l.arm.SetParent(t,false);l.arm.localPosition=new Vector3(pivot,1.12f,1.8f);
+    movable=true;
+    float length=width-.48f;
+    Box(l.arm,new Vector3(length/2,0,0),new Vector3(length,.115f,.095f),Color.white);
+    for(int i=0;i<6;i++)Box(l.arm,new Vector3((i+.5f)*length/6,0,0),new Vector3(length/12,.12f,.102f),new Color(2,.015f,.01f));
+    movable=false;
+   }
+   movable=true;
+   l.lamp=Box(t,new Vector3(1.05f,5.69f,-z-.3f),new Vector3(.26f,.26f,.07f),Color.white);
+   movable=false;
+   try{var lightObj=new GameObject("Canopy light");lightObj.transform.SetParent(t,false);lightObj.transform.localPosition=new Vector3(0,5.45f,-.6f);
+   lightObj.transform.localRotation=Quaternion.Euler(90,0,0);
+   var light=lightObj.AddComponent<Light>();light.type=LightType.Spot;light.range=11;light.spotAngle=84;light.shadows=LightShadows.None;light.color=new Color(1,.85f,.64f);
+   var hd=lightObj.GetComponent<HD.HDAdditionalLightData>()??lightObj.AddComponent<HD.HDAdditionalLightData>();
+   hd.SetIntensity(2600,HD.LightUnit.Lumen);l.downlight=light;}catch(System.Exception err){Debug.LogWarning("Toll lighting unavailable: "+err.Message);}
+  }
+  Bake();
  }
  void Update(){
   if(sys==null)return;
@@ -107,11 +193,12 @@ public class Desk:MonoBehaviour {
   foreach(var g in sys.gates){
    bool near=Vector3.Distance(cam.transform.position,g.center)<350+350*sys.detail;
    if(!near){if(g.model!=null)g.model.SetActive(false);continue;}
-   if(g.model==null){if(!EnsureFinish())return;Build(g);}
+   if(g.model==null){if(!EnsureFinish())return;try{Build(g);}catch(System.Exception ex){Debug.LogWarning("Toll model failed: "+ex);sys.note="Rendering unavailable. Marker active.";if(g.model!=null)Destroy(g.model);g.model=new GameObject("Marker only");continue;}}
    if(!g.model.activeSelf)g.model.SetActive(true);
    foreach(var l in g.lanes){
-    bool open=l.mode!=1||l.openUntil>sys.tick;
-    Paint(l.lamp,open?Color.green:Color.red);
+    bool open=(l.mode!=1&&l.mode!=2)||l.openUntil>sys.tick;
+    if(l.downlight!=null)l.downlight.enabled=sys.detail>0&&Vector3.Distance(cam.transform.position,l.center)<(sys.detail==2?460:230);
+    if(l.lamp!=null)Paint(l.lamp,open?new Color(.01f,6,.28f):new Color(6,.02f,.01f));
     if(l.arm!=null)l.arm.localRotation=Quaternion.RotateTowards(l.arm.localRotation,Quaternion.Euler(0,0,open?85:0),Time.deltaTime*210);
    }
   }
@@ -135,11 +222,11 @@ public class Desk:MonoBehaviour {
   GUI.Label(r,value,label);return GUI.Button(r,"",GUIStyle.none);
  }
  void Metric(int col,int row,string name,long value){
-  int x=18+col*194,y=179+row*79;Fill(x,y,186,71,card);
-  Text(x+12,y+4,160,name,12,false,true);Text(x+12,y+32,162,value.ToString("N0"),20,true);
+  int x=20+col*216,y=175+row*78;Fill(x,y,208,70,card);Fill(x,y,3,70,col==0?mint:new Color(.4f,.65f,1));
+  Text(x+12,y+4,160,name,12,false,true);Text(x+12,y+32,189,value.ToString("N0"),20,true);
  }
  bool Switch(int y,string name,bool value){
-  Text(20,y,286,name);return Btn(322,y,76,value?"On":"Off",value)?!value:value;
+  Text(20,y,320,name);return Btn(363,y,81,value?"On":"Off",value)?!value:value;
  }
  bool picking;
  void Markers(){
@@ -151,7 +238,7 @@ public class Desk:MonoBehaviour {
    if(shown&&panel.Contains(new Vector2(x,y-38)))continue;
    Fill(x-2,y-24,4,24,mint);Fill(x-5,y-4,10,8,mint);
    if(Btn(x-47,y-54,94,"TOLL  "+(i+1),shown&&sys.current==i)){
-    if(!shown){panel.x=Screen.width-440;panel.y=108;}
+    if(!shown){panel.x=Screen.width-488;panel.y=108;}
     shown=true;sys.current=i;offset=page=0;picking=confirm=false;sys.preview=null;sys.note="Selected toll "+(i+1);
    }
   }
@@ -169,8 +256,8 @@ public class Desk:MonoBehaviour {
   if(sys==null)return;
   if(label==null)label=new GUIStyle(GUI.skin.label){clipping=TextClipping.Clip,wordWrap=false};
   if(!shown){
-   if(Btn(80,14,158,"Smart Toll Plaza",true)){shown=true;panel.x=Screen.width-440;panel.y=108;}
-   if(!shown){Markers();return;}
+   if(Btn(80,14,158,"Smart Toll Plaza",true)){shown=true;panel.x=Screen.width-488;panel.y=108;}
+   if(!shown)return;
   }
   Markers();
   var ev=Event.current;
@@ -185,72 +272,109 @@ public class Desk:MonoBehaviour {
   panel.x=Mathf.Clamp(panel.x,0,Mathf.Max(0,Screen.width-panel.width));panel.y=Mathf.Clamp(panel.y,0,Mathf.Max(0,Screen.height-panel.height));
   panel=GUI.Window(675413,panel,Draw,"",GUIStyle.none);
  }
+
+ void Row(int y,string title,string amount,bool accent=false){
+  Fill(20,y,424,34,accent?new Color(.05f,.28f,.27f):card);
+  Text(32,y+3,227,title,14,accent,!accent);Text(268,y+3,169,amount,15,true);
+ }
+ string Cash(long n){return (n<0?"-$":"$")+System.Math.Abs(n).ToString("N0");}
  void Draw(int id){
-  Fill(0,0,416,510,navy);Fill(0,0,416,3,mint);
-  Text(18,12,270,"Smart Toll Plaza",20,true);
-  if(Btn(358,10,40,"X")){shown=false;picking=false;sys.preview=null;confirm=false;}
-  Text(18,46,384,sys.note,12,false,true);
+  Fill(0,0,464,560,navy);Fill(0,0,464,4,mint);
+  Text(20,12,245,"Smart Toll Plaza",21,true);
+  Text(265,12,130,"BETA    /    0.9.4",12,true,true);
+  if(Btn(408,11,36,"X")){shown=picking=confirm=false;sys.preview=null;}
+  GUI.DragWindow(new Rect(0,0,397,44));
+  Text(20,46,425,sys.note,13,false,true);
   if(sys.preview!=null){
-   if(Btn(18,81,144,sys.preview.compact?"Place sensor":"Place booths",true)){sys.command=sys.preview.compact?3:2;page=offset=0;confirm=false;}
-   if(Btn(168,81,146,sys.preview.compact?"Pick again":"Gantry",true)){if(sys.preview.compact){sys.preview=null;picking=true;}else{sys.command=3;page=offset=0;confirm=false;}}
-   if(Btn(320,81,78,"Cancel"))sys.preview=null;
-  }else{
-   if(Btn(18,81,181,picking?"Cancel picking":"+  Pick road",true)){picking=!picking;confirm=false;sys.note=picking?"Click the road anywhere along its length.":"Selection canceled.";}
-   if(sys.gates.Count==0){if(Btn(207,81,191,"Restore layout"))sys.command=6;}
-   else if(sys.gates.Count==1){if(Btn(207,81,191,"Show toll 1")){page=0;sys.command=7;}}else if(Btn(207,81,191,"Plaza "+(sys.current+1)+" of "+sys.gates.Count+"    >")){sys.current=(sys.current+1)%sys.gates.Count;offset=0;confirm=false;sys.command=7;}
+   var site=sys.preview;
+   int count=site.lanes.FindAll(l=>l.manualOK).Count;
+   if(Btn(20,82,198,"Pick another road")){sys.preview=null;picking=true;return;}
+   if(Btn(226,82,218,"Cancel placement")){sys.preview=null;sys.note="Placement canceled.";return;}
+   Text(20,140,420,"Choose how drivers pay",20,true);
+   Text(20,176,424,site.lanes.Count+" lanes    /    "+count+" eligible for barriers",15,false,true);
+   if(count>0&&Btn(20,228,135,"Manual",true)){sys.command=2;page=offset=0;}
+   Text(169,230,280,count>0?"Stop at a striped barrier":"Needs a longer vehicle lane",14,false,true);
+   if(Btn(20,286,135,"Auto pass",count==0)){sys.command=3;page=offset=0;}
+   Text(169,288,280,"Collect at speed under a scanner",14,false,true);
+   if(count>0&&site.lanes.Count>1&&Btn(20,344,135,"Mixed")){sys.command=8;page=offset=0;}
+   Text(169,346,280,count>0&&site.lanes.Count>1?"Alternate gates and pass lanes":"Mixed layout unavailable",14,false,true);
+   Text(20,408,424,"Shared, transit and short lanes stay automatic.",14,false,true);
+   Text(20,452,424,"Operating costs per lane per game day",14,true);
+   Text(20,484,424,"Manual  $36 + $2 per paid crossing",14,false,true);
+   Text(20,511,424,"Auto pass  $12 + $1 per paid crossing",14,false,true);
+   confirm=false;return;
+  }
+  if(Btn(20,82,190,picking?"Cancel picking":"+  Pick road",true)){
+   picking=!picking;confirm=false;sys.note=picking?"Click anywhere along a vehicle road.":"Selection canceled.";
   }
   if(sys.gates.Count==0){
-   Text(20,149,380,"Add your first toll",20,true);
-   Text(20,200,380,"1   Choose Pick road above.");
-   Text(20,240,380,"2   Click anywhere along a road.");
-   Text(20,280,380,"3   Check the marker and confirm the toll.");
-   Fill(18,344,380,101,card);
-   Text(30,353,350,"Tight street or shared lane?",15,true);
-   Text(30,383,350,"A compact sensor collects without stops.",13,false,true);
-   Text(30,409,350,"Use a long straight road for physical booths.",13,false,true);
-  }else{
-   var g=sys.gates[sys.current];var a=g.cash;
-   string[] tabs={"Overview","Rates","Lanes","Settings"};
-   for(int i=0;i<4;i++)if(Btn(18+i*96,129,92,tabs[i],page==i)){page=i;confirm=false;}
-   if(page==0){
-    Metric(0,0,"Vehicles today",a.TodayCount);Metric(1,0,"Revenue today",a.Today);
-    Metric(0,1,"Weekly revenue",a.Week);Metric(1,1,"Monthly revenue",a.Month);
-    Metric(0,2,"Operating costs",a.Expenses);Metric(1,2,"Net income",a.Total-a.Expenses);
-    Text(18,417,380,"Queue  "+g.queue+"     Peak  "+g.peak+"     Treasury  "+(sys.live?"on":"off"));
-   }else if(page==1){
-    for(int i=0;i<6;i++){
-     int y=174+38*i;Text(20,y,110,Account.Names[i],14,true);Text(127,y,120,"Earned "+a.ByType[i],12,false,true);
-     if(Btn(253,y,36,"-"))a.Prices[i]=System.Math.Max(0,a.Prices[i]-1);
-     Text(302,y,52,a.Prices[i].ToString(),16,true);
-     if(Btn(362,y,36,"+"))a.Prices[i]=System.Math.Min(999,a.Prices[i]+1);
-    }
-    Text(20,411,380,"Emergency vehicles pass free.",13,false,true);
-   }else if(page==2){
-    if(offset>=g.lanes.Count)offset=0;
-    Text(18,171,385,"LANE           QUEUE        PASSED           COLLECTION",12,true,true);
-    for(int i=offset;i<System.Math.Min(offset+5,g.lanes.Count);i++){
-     var l=g.lanes[i];int y=204+40*(i-offset);
-     Text(22,y,56,(i+1).ToString());Text(99,y,65,l.queue.ToString());Text(186,y,75,l.traffic.ToString());
-     if(Btn(260,y,138,modes[l.mode]))l.mode=g.canopy?(l.mode+1)%4:3-l.mode;
-    }
-    if(g.lanes.Count>5&&Btn(18,413,380,"Next lanes"))offset=offset+5>=g.lanes.Count?0:offset+5;
-   }else{
-    sys.live=Switch(173,"City treasury  /  all plazas",sys.live);
-    a.Rush=Switch(211,"Peak pricing  +25%",a.Rush);
-    a.Discount=Switch(249,"Frequent driver discount",a.Discount);
-    a.Faults=Switch(287,"Simulate payment failures",a.Faults);
-    if(g.canopy)g.upgrade=Switch(325,"Faster booths  +10/day",g.upgrade);
-    string[] quality={"Eco","Balanced","High"};
-    for(int i=0;i<3;i++)if(Btn(18+i*128,364,124,quality[i],sys.detail==i))sys.detail=i;
-    if(Btn(18,410,380,confirm?"Confirm removal":"Remove this plaza")){if(confirm)sys.command=4;confirm=!confirm;}
-   }
-   if(Btn(18,460,180,g.compact?"Locate sensor":g.canopy?"Locate booths":"Locate gantry"))sys.command=7;
-   if(Btn(206,460,192,"Save city layout",true))sys.command=5;
+   if(Btn(219,82,225,"Restore layout"))sys.command=6;
+   Text(20,159,424,"Build your first plaza",22,true);
+   Row(219,"01   Pick a road","Click on the map");
+   Row(261,"02   Check the site","Look for lane dots");
+   Row(303,"03   Select the layout","Manual, auto or mixed");
+   Text(20,371,423,"Tolls and operating costs affect the city budget.",14,true);
+   Text(20,405,425,"Unlimited funds cities show estimates only.",14,false,true);
+   Text(20,443,425,"Save layouts manually. One slot per city name.",14,false,true);
+   return;
   }
-  GUI.DragWindow(new Rect(0,0,350,44));
+  if(Btn(219,82,225,sys.gates.Count==1?"Locate plaza 01":"Plaza "+(sys.current+1)+" / "+sys.gates.Count+"      Next >")){
+   sys.current=(sys.current+1)%sys.gates.Count;offset=0;confirm=false;sys.command=7;
+  }
+  var g=sys.gates[sys.current];var a=g.cash;
+  string[] tabs={"Overview","Money","Lanes","Rates","Settings"};
+  for(int i=0;i<5;i++)if(Btn(20+i*86,128,80,tabs[i],page==i)){page=i;confirm=false;}
+  if(page==0){
+   Metric(0,0,"TODAY   /   VEHICLES",a.TodayCount);Metric(1,0,"TODAY   /   INCOME  $",a.Today);
+   Metric(0,1,"TODAY   /   COSTS  $",a.TodayExpenses);Metric(1,1,"TODAY   /   NET  $",a.Today-a.TodayExpenses);
+   Row(337,"Queue  "+g.queue+"    Peak  "+g.peak,g.lanes.Count+" lanes");
+   Row(379,"City change this session",Cash(g.credited-g.debited),true);
+   Text(20,426,424,sys.bankStatus+"    /    City balance  "+Cash(sys.balance),15,true);
+   Text(20,461,424,"Week  "+Cash(a.Week)+"       Month  "+Cash(a.Month),14,false,true);
+  }else if(page==1){
+   Text(20,172,422,"THIS PLAZA    /    SESSION",13,true,true);
+   Row(205,"Tolls collected",Cash(a.Total));Row(244,"Processing costs",Cash(-a.Handling));
+   Row(283,"Upkeep  "+Cash(g.Cost)+" per day",Cash(-a.Upkeep));
+   Row(322,"Operating result",Cash(a.Total-a.Expenses),true);
+   Row(361,"City received",Cash(g.credited));Row(400,"City paid",Cash(-g.debited));
+   Text(20,439,425,sys.bankStatus+"    /    City funds  "+Cash(sys.balance),14,true);
+   Text(20,469,425,"All plazas credited to city, net   "+Cash(sys.deposited),14,false,true);
+  }else if(page==2){
+   if(offset>=g.lanes.Count)offset=0;
+   if(!g.compact&&Btn(20,179,135,"Manual"))g.Preset(1);
+   if(Btn(164,179,135,"Auto pass",!g.canopy))g.Preset(0);
+   if(!g.compact&&g.lanes.Count>1&&Btn(308,179,136,"Mixed"))g.Preset(4);
+   Text(20,218,425,"LANE          QUEUE       PASSED       CLICK TO CHANGE",12,true,true);
+   for(int i=offset;i<System.Math.Min(offset+5,g.lanes.Count);i++){
+    var l=g.lanes[i];int y=249+38*(i-offset);
+    Text(22,y,60,(i+1).ToString("00"),15,true);Text(103,y,65,l.queue.ToString());Text(181,y,75,l.traffic.ToString());
+    if(Btn(260,y,184,modes[l.mode]+(l.manualOK?"  >":"  /  restricted"),l.mode==1))g.Change(l,l.manualOK?(l.mode+1)%4:3-l.mode);
+   }
+   if(g.lanes.Count>5&&Btn(20,449,424,"Next lanes   "+(offset+1)+" - "+Mathf.Min(offset+5,g.lanes.Count)+" of "+g.lanes.Count))offset=offset+5>=g.lanes.Count?0:offset+5;
+   if(g.lanes.Count<=5)Text(20,448,420,"Restricted lanes allow auto pass or free travel.",13,false,true);
+  }else if(page==3){
+   Text(20,176,425,"VEHICLE                 RECEIPTS                 BASE FEE",13,true,true);
+   for(int i=0;i<6;i++){
+    int y=214+41*i;Text(20,y,110,Account.Names[i],15,true);Text(145,y,123,Cash(a.ByType[i]),14,false,true);
+    if(Btn(283,y,40,"-"))a.Prices[i]=System.Math.Max(0,a.Prices[i]-1);
+    Text(337,y,64,Cash(a.Prices[i]),16,true);
+    if(Btn(404,y,40,"+"))a.Prices[i]=System.Math.Min(999,a.Prices[i]+1);
+   }
+   Text(20,464,424,"Emergency vehicles always pass free.",14,false,true);
+  }else{
+   sys.live=Switch(179,"Apply income and costs to city",sys.live);
+   a.Rush=Switch(221,"Peak pricing  +25%",a.Rush);
+   a.Discount=Switch(263,"Frequent driver discount",a.Discount);
+   a.Faults=Switch(305,"Simulate payment failures",a.Faults);
+   if(g.canopy)g.upgrade=Switch(347,"Faster gates  +$12 per day",g.upgrade);
+   string[] quality={"Eco","Balanced","High"};
+   for(int i=0;i<3;i++)if(Btn(20+i*144,392,136,quality[i],sys.detail==i))sys.detail=i;
+   if(Btn(20,447,424,confirm?"Confirm removal":"Remove selected plaza")){if(confirm)sys.command=4;confirm=!confirm;}
+  }
+  Fill(20,497,424,1,card);
+  if(Btn(20,510,202,"Locate on map"))sys.command=7;
+  if(Btn(230,510,214,"Save layout",true))sys.command=5;
  }
 }
 }
-
-
 

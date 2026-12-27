@@ -9,13 +9,24 @@ public sealed class Account {
  public bool Rush,Discount=true,Faults;
  public int Day=-1,YearMonth=-1;
  public readonly Dictionary<long,int> Visits=new Dictionary<long,int>();
+ long lastMinute=-1,remainder;
+ public long TodayExpenses,Handling,Upkeep;
+ public int Handle(bool manual){
+  int charge=manual?2:1;Expenses+=charge;TodayExpenses+=charge;Handling+=charge;return charge;
+ }
  public int Cycle(DateTime date,int cost){
   int day=(int)(date.Ticks/TimeSpan.TicksPerDay),month=date.Year*12+date.Month;
-  if(Day==day)return 0;
-  int charge=Day>=0&&day>Day?cost:0;
-  if(day/7!=Day/7)Week=0;
-  if(YearMonth!=month){Month=0;YearMonth=month;Visits.Clear();}
-  TodayCount=Today=0;Day=day;Expenses+=charge;return -charge;
+  long minute=date.Ticks/TimeSpan.TicksPerMinute;
+  if(Day!=day){
+   if(day/7!=Day/7)Week=0;
+   if(YearMonth!=month){Month=0;YearMonth=month;Visits.Clear();}
+   TodayCount=Today=TodayExpenses=0;Day=day;
+  }
+  if(lastMinute==minute)return 0;
+  long elapsed=lastMinute<0?0:Math.Max(0,Math.Min(1440,minute-lastMinute));lastMinute=minute;
+  remainder+=elapsed*cost;
+  int charge=(int)(remainder/1440);remainder%=1440;
+  Expenses+=charge;Upkeep+=charge;TodayExpenses+=charge;return -charge;
  }
  public int Pay(long vehicle,int type,int hour,bool failed){
   Volume++;TodayCount++;
@@ -50,4 +61,5 @@ public class Visit {
  }
 }
 }
+
 
