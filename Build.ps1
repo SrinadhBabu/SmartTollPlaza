@@ -12,11 +12,19 @@ $t=[Microsoft.CodeAnalysis.SyntaxTree[]]@('Ledger.cs','System.cs','Plaza.cs','Ne
 $o=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::Release).WithDeterministic($true)
 $c=[Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create('SmartTollPlaza',$t,$r,$o)
 $b=[IO.MemoryStream]::new()
-$e=$c.Emit($b)
+if(!("Surfaces" -as [type])){Add-Type -Path "$PWD\Surfaces.cs"}
+$assets=[Microsoft.CodeAnalysis.ResourceDescription[]]@(foreach($name in "StandingSeam","CastConcrete"){
+ $file="$PWD\$name.bc1"
+ if(!(Test-Path $file) -or (Get-Item $file).LastWriteTime -lt (Get-Item Surfaces.cs).LastWriteTime){[Surfaces]::Bake($file,($name -eq "StandingSeam"))}
+ if((Get-Item $file).Length -ne 11184824){throw "Incomplete texture $name"}
+ [Microsoft.CodeAnalysis.ResourceDescription]::new($name,[Surfaces]::Reader($file),$true)
+})
+$e=$c.Emit($b,$null,$null,$null,$assets)
 $e.Diagnostics|Where-Object Severity -ne Hidden|ForEach-Object {$_.ToString()}
 if(!$e.Success){throw 'Build failed'}
 [IO.File]::WriteAllBytes("$PWD\Package\SmartTollPlaza.dll",$b.ToArray())
 $b.Dispose()
+
 
 
 

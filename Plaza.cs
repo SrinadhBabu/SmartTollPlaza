@@ -18,7 +18,7 @@ public partial class Desk:MonoBehaviour {
    var mesh=new Mesh();owner.owned.Add(mesh);mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
    mesh.CombineMeshes(group.Value.ToArray(),true,true);
    obj.AddComponent<MeshFilter>().sharedMesh=mesh;
-   var r=obj.AddComponent<MeshRenderer>();r.sharedMaterial=finish;Paint(r,group.Key);
+   var r=obj.AddComponent<MeshRenderer>();r.sharedMaterial=FinishFor(group.Key,mesh);Paint(r,group.Key);
   }
   batches.Clear();
  }
@@ -35,7 +35,50 @@ public partial class Desk:MonoBehaviour {
  Rect panel=new Rect(24,106,464,560);
 
  static string[] modes={"Auto pass","Manual","Freight","Free","Bus pass","Express"};
- Material finish;
+ Material finish,metal,stone,glazing;
+ Texture2D sheets,cement;
+ static readonly Color roofColor=new Color(.49f,.535f,.56f),concrete=new Color(.64f,.615f,.565f),window=new Color(.14f,.235f,.275f);
+ Material Surface(string name,ref Texture2D map,float gloss,float metallic){
+  var m=new Material(finish);
+  if(m.HasProperty("_Smoothness"))m.SetFloat("_Smoothness",gloss);
+  if(m.HasProperty("_Metallic"))m.SetFloat("_Metallic",metallic);
+  if(name==null)return m;
+  try{
+   if(!SystemInfo.SupportsTextureFormat(TextureFormat.DXT1))return m;
+   using(var stream=typeof(Desk).Assembly.GetManifestResourceStream(name))
+   using(var reader=new System.IO.BinaryReader(stream)){
+    var data=reader.ReadBytes(11184824);
+    map=new Texture2D(4096,4096,TextureFormat.DXT1,true,false){name=name,wrapMode=TextureWrapMode.Repeat,filterMode=FilterMode.Trilinear,anisoLevel=8};
+    map.LoadRawTextureData(data);map.Apply(false,true);
+    if(m.HasProperty("_BaseColorMap"))m.SetTexture("_BaseColorMap",map);
+    if(m.HasProperty("_UnlitColorMap")){m.SetTexture("_UnlitColorMap",map);m.EnableKeyword("_UNLIT_COLOR_MAP");}
+   }
+  }catch(System.Exception err){Debug.LogWarning("Plaza surface "+name+": "+err.Message);}
+  return m;
+ }
+ Material FinishFor(Color c,Mesh mesh){
+  if(c==window){
+   if(glazing==null)glazing=Surface(null,ref sheets,.89f,.38f);
+   return glazing;
+  }
+  bool roof=c==roofColor;
+  if(!roof&&c!=concrete&&c!=silver&&c!=teal&&c!=ink)return finish;
+  var vertices=mesh.vertices;var uv=mesh.uv;
+  for(int i=0;i+3<vertices.Length;i+=4){
+   var a=vertices[i];var u=(vertices[i+1]-a).normalized;var v=(vertices[i+3]-a).normalized;
+   for(int j=0;j<4;j++){
+    var p=vertices[i+j];
+    uv[i+j]=new Vector2(Vector3.Dot(p,u),Vector3.Dot(p,v))/(c==concrete?3.2f:4.8f);
+   }
+  }
+  mesh.uv=uv;mesh.RecalculateTangents();
+  if(c==concrete){
+   if(stone==null)stone=Surface("CastConcrete",ref cement,.14f,0);
+   return stone;
+  }
+  if(metal==null)metal=Surface("StandingSeam",ref sheets,.43f,.36f);
+  return metal;
+ }
  bool unavailable;
  bool EnsureFinish(){
   if(finish!=null)return true;
@@ -54,7 +97,8 @@ public partial class Desk:MonoBehaviour {
   Debug.LogError("Smart Toll Plaza: no supported HDRP material found.");
   return false;
  }
- void OnDestroy(){if(previewModel!=null&&previewModel.model!=null)Destroy(previewModel.model);if(finish!=null)Destroy(finish);if(cube!=null)Destroy(cube);}
+ void OnDestroy(){if(previewModel!=null&&previewModel.model!=null)Destroy(previewModel.model);foreach(var m in new[]{finish,metal,stone,glazing})if(m!=null)Destroy(m);
+ if(sheets!=null)Destroy(sheets);if(cement!=null)Destroy(cement);if(cube!=null)Destroy(cube);}
  Renderer Box(Transform p,Vector3 pos,Vector3 size,Color color){
   if(!movable){Part(p,pos,size,color,Quaternion.identity);return null;}
   var o=GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -64,13 +108,19 @@ public partial class Desk:MonoBehaviour {
  }
  static readonly MaterialPropertyBlock tint=new MaterialPropertyBlock();
  static void Paint(Renderer r,Color color){
-  tint.Clear();if(color.maxColorComponent>1)tint.SetColor("_EmissiveColor",color*18f);tint.SetColor("_UnlitColor",color);tint.SetColor("_BaseColor",color);r.SetPropertyBlock(tint);
+  tint.Clear();
+  float peak=color.maxColorComponent;
+  if(peak>1){
+   color=new Color(color.r/peak,color.g/peak,color.b/peak,1);
+   tint.SetColor("_EmissiveColor",color*(peak>=5?1.15f:.48f));
+  }
+  tint.SetColor("_UnlitColor",color);tint.SetColor("_BaseColor",color);r.SetPropertyBlock(tint);
  }
  void Cabin(Transform t,float x){
   var steel=new Color(.13f,.17f,.21f);var cream=new Color(.86f,.87f,.82f);
-  var glass=new Color(.065f,.23f,.33f);var amber=new Color(1,.61f,.015f);
+  var glass=window;var amber=new Color(.83f,.52f,.115f);
   var p=new GameObject("Collector island").transform;p.SetParent(t,false);p.localPosition=new Vector3(x,0,-1.5f);
-  Box(p,new Vector3(0,.11f,0),new Vector3(1.04f,.22f,10),Color.gray);
+  Box(p,new Vector3(0,.11f,0),new Vector3(1.04f,.22f,10),concrete);
   for(int i=0;i<16;i++)Box(p,new Vector3(0,.14f,-4.7f+i*.625f),new Vector3(1.06f,.19f,.62f),i%2==0?steel:amber);
   Box(p,new Vector3(0,.72f,0),new Vector3(.89f,1,2.16f),cream);
   Box(p,new Vector3(0,1.24f,0),new Vector3(.99f,.09f,2.26f),amber);
@@ -98,7 +148,7 @@ public partial class Desk:MonoBehaviour {
   Box(p,new Vector3(0,.85f,-4.75f),new Vector3(.75f,1.25f,.22f),amber);
   for(int i=0;i<3;i++)Box(p,new Vector3(0,.46f+i*.36f,-4.76f),new Vector3(.76f,.15f,.24f),steel);
  }
- static readonly Color ink=new Color(.045f,.085f,.12f),silver=new Color(.64f,.73f,.76f),gold=new Color(1,.56f,.05f),teal=new Color(.035f,.29f,.31f),warm=new Color(4.5f,3.8f,2.9f),cyan=new Color(.25f,3.5f,3.9f);
+ static readonly Color ink=new Color(.045f,.085f,.12f),silver=new Color(.64f,.73f,.76f),gold=new Color(.82f,.55f,.16f),teal=new Color(.18f,.245f,.26f),warm=new Color(4.5f,3.8f,2.9f),cyan=new Color(.25f,3.5f,3.9f);
  static readonly Dictionary<char,string> glyph=new Dictionary<char,string>{
   {'T',"111010010010010"},{'O',"111101101101111"},{'L',"100100100100111"},
   {'P',"110101110100100"},{'A',"010101111101101"},{'S',"111100111001111"},
@@ -138,8 +188,9 @@ public partial class Desk:MonoBehaviour {
     float z0=z*(j/6f-1),z1=z*((j+1)/6f-1);
     float y0=6.3f+rise*(1-z0*z0/(z*z)),y1=6.3f+rise*(1-z1*z1/(z*z));
     var rot=Quaternion.Euler(-Mathf.Atan2(y1-y0,z1-z0)*Mathf.Rad2Deg,0,0);
-    Part(t,new Vector3(x,(y0+y1)/2,(z0+z1)/2),new Vector3(width+.035f,.16f,new Vector2(z1-z0,y1-y0).magnitude+.025f),silver,rot);
-    if(j%2==0)Box(t,new Vector3(x,y0+.09f,z0),new Vector3(width,.05f,.07f),ink);
+    Part(t,new Vector3(x,(y0+y1)/2,(z0+z1)/2),new Vector3(width+.035f,.16f,new Vector2(z1-z0,y1-y0).magnitude+.025f),roofColor,rot);
+    foreach(float seam in new[]{.15f,.5f,.85f})
+     Part(t,new Vector3(-left+seam*width,(y0+y1)/2+.089f,(z0+z1)/2),new Vector3(.024f,.028f,new Vector2(z1-z0,y1-y0).magnitude+.01f),silver,rot);
     foreach(float side in new[]{-left+.08f,right-.08f}){
      Beam(t,new Vector3(side,y0-.13f,z0),new Vector3(side,y1-.13f,z1),.13f,teal);
      if(j%2==0)Beam(t,new Vector3(side,5.98f,z0),new Vector3(side,y1-.15f,z1),.065f,ink);
@@ -150,7 +201,10 @@ public partial class Desk:MonoBehaviour {
     if((side<0&&!edgeL)||(side>0&&!edgeR))continue;
     foreach(float f in new[]{-.58f,.58f}){
      Box(t,new Vector3(side,3,z*f),new Vector3(.26f,6,.28f),ink);
-     Box(t,new Vector3(side,.48f,z*f),new Vector3(.42f,.96f,.48f),silver);
+     Box(t,new Vector3(side,.48f,z*f),new Vector3(.48f,.96f,.54f),concrete);
+     Box(t,new Vector3(side,1.01f,z*f),new Vector3(.44f,.08f,.51f),silver);
+     foreach(float dx in new[]{-.17f,.17f})foreach(float dz in new[]{-.19f,.19f})
+      Box(t,new Vector3(side+dx,1.07f,z*f+dz),new Vector3(.044f,.06f,.044f),ink);
      Beam(t,new Vector3(side,4.95f,z*f),new Vector3(side,6,z*f-.95f),.16f,ink);
      Beam(t,new Vector3(side,4.95f,z*f),new Vector3(side,6,z*f+.95f),.16f,ink);
     }
@@ -167,16 +221,31 @@ public partial class Desk:MonoBehaviour {
    foreach(int dir in new[]{-1,1}){
     Box(t,new Vector3(x,6.13f,dir*z),new Vector3(width,.47f,.22f),teal);
     Box(t,new Vector3(x,6.31f,dir*(z+.13f)),new Vector3(width,.075f,.05f),gold);
-    Box(t,new Vector3(x,5.96f,dir*(z+.13f)),new Vector3(width,.04f,.045f),warm);
-    Box(t,new Vector3(.95f*dir,5.84f,0),new Vector3(.2f,.12f,z*1.25f),warm);
+    Box(t,new Vector3(x,5.96f,dir*(z+.13f)),new Vector3(width,.04f,.045f),silver);
+    foreach(float pos in new[]{-.52f,.52f}){
+     Box(t,new Vector3(.91f*dir,5.88f,z*pos),new Vector3(.25f,.1f,.85f),ink);
+     Box(t,new Vector3(.91f*dir,5.82f,z*pos),new Vector3(.16f,.026f,.73f),warm);
+    }
    }
-   Box(t,new Vector3(0,5.68f,-z-.18f),new Vector3(2.75f,.78f,.17f),ink);
-   Sign(t,booth?"TOLL":l.mode==3?"FREE":g.style==1?"FAST":"PASS",-z-.28f,booth?warm:cyan);
+   var back=new GameObject("Rear lane display").transform;back.SetParent(t,false);back.localRotation=Quaternion.Euler(0,180,0);
+   foreach(var face in new[]{t,back}){
+   Box(face,new Vector3(0,5.68f,-z-.18f),new Vector3(2.75f,.78f,.17f),ink);
+   Box(face,new Vector3(0,6.09f,-z-.28f),new Vector3(2.82f,.06f,.36f),ink);
+   Sign(face,booth?"TOLL":l.mode==3?"FREE":g.style==1?"FAST":"PASS",-z-.28f,booth?warm:cyan);
+   string numeral=(g.lanes.IndexOf(l)+1).ToString("00");
+   if(face==back){
+    for(int q=0;q<2;q++)for(int k=0;k<15;k++)if(numbers[numeral[q]-'0'][k]=='1')
+     Box(face,new Vector3(-1.03f+(q*4+k%3-3)*.072f,5.86f-k/3*.09f,-z-.34f),new Vector3(.064f,.078f,.03f),warm);
+   }
+   }
    Box(t,new Vector3(.68f,5.44f,z*.68f),new Vector3(.44f,.33f,.72f),ink);
    Box(t,new Vector3(.68f,5.44f,z*.68f-.37f),new Vector3(.26f,.16f,.05f),cyan);
    l.arm=null;l.downlight=null;
-   if(booth){
+   if(booth||(l.manualOK&&l.mode==0&&g.style!=4)){
     float pivot=-left+.18f;
+    Box(t,new Vector3(pivot,.12f,1.8f),new Vector3(.5f,.24f,1.2f),concrete);
+    Box(t,new Vector3(pivot,1.58f,1.8f),new Vector3(.4f,.12f,.48f),ink);
+    Box(t,new Vector3(pivot,1.12f,1.8f),new Vector3(.44f,.38f,.5f),silver);
     Box(t,new Vector3(pivot,.76f,1.8f),new Vector3(.36f,1.52f,.42f),gold);
     Box(t,new Vector3(pivot,1.34f,1.56f),new Vector3(.28f,.26f,.12f),ink);
     Box(t,new Vector3(pivot,1.34f,1.49f),new Vector3(.18f,.12f,.04f),cyan);
@@ -185,20 +254,23 @@ public partial class Desk:MonoBehaviour {
     l.arm=new GameObject("Barrier").transform;l.arm.SetParent(t,false);l.arm.localPosition=new Vector3(pivot,1.12f,1.8f);
     movable=true;
     float length=width-.48f;
-    Box(l.arm,new Vector3(length/2,0,0),new Vector3(length,.115f,.095f),Color.white);
-    for(int i=0;i<6;i++)Box(l.arm,new Vector3((i+.5f)*length/6,0,0),new Vector3(length/12,.12f,.102f),new Color(2,.015f,.01f));
+    Box(l.arm,new Vector3(length/2,0,0),new Vector3(length,.145f,.095f),new Color(.9f,.89f,.84f));
+    for(int i=0;i<6;i++)Box(l.arm,new Vector3((i+.5f)*length/6,0,0),new Vector3(length/12,.15f,.102f),new Color(.78f,.052f,.035f));
     movable=false;
    }
    movable=true;
    l.reader=Box(t,new Vector3(0,5.24f,-z-.26f),new Vector3(1.45f,.065f,.045f),teal);
-   l.state=null;l.cross.SetActive(false);if(l.arm!=null){l.cross.SetActive(true);l.arrow.SetActive(false);}
+   l.state=null;
+   l.rearGo=Instantiate(l.arrow,back,false);l.rearStop=Instantiate(l.cross,back,false);
+   l.cross.SetActive(l.arm!=null);l.arrow.SetActive(l.arm==null);
+   l.rearStop.SetActive(l.arm!=null);l.rearGo.SetActive(l.arm==null);
    l.lamp=Box(t,new Vector3(1.05f,5.69f,-z-.3f),new Vector3(.075f,.075f,.07f),Color.white);
    movable=false;
    try{var lightObj=new GameObject("Canopy light");lightObj.transform.SetParent(t,false);lightObj.transform.localPosition=new Vector3(0,5.45f,-.6f);
    lightObj.transform.localRotation=Quaternion.Euler(90,0,0);
-   var light=lightObj.AddComponent<Light>();light.type=LightType.Spot;light.range=11;light.spotAngle=84;light.shadows=LightShadows.None;light.color=new Color(1,.85f,.64f);
+   var light=lightObj.AddComponent<Light>();light.type=LightType.Spot;light.range=11;light.spotAngle=69;light.shadows=LightShadows.None;light.color=new Color(1,.922f,.827f);
    var hd=lightObj.GetComponent<HD.HDAdditionalLightData>()??lightObj.AddComponent<HD.HDAdditionalLightData>();
-   hd.SetIntensity(2600,HD.LightUnit.Lumen);l.downlight=light;}catch(System.Exception err){Debug.LogWarning("Toll lighting unavailable: "+err.Message);}
+   hd.SetIntensity(680,HD.LightUnit.Lumen);l.downlight=light;}catch(System.Exception err){Debug.LogWarning("Toll lighting unavailable: "+err.Message);}
   }
   Bake();
  }
@@ -219,12 +291,13 @@ public partial class Desk:MonoBehaviour {
    if(g.model==null){if(!EnsureFinish())return;try{Build(g);}catch(System.Exception ex){Debug.LogWarning("Toll model failed: "+ex);sys.note="Rendering unavailable. Marker active.";if(g.model!=null)Destroy(g.model);g.model=new GameObject("Marker only");continue;}}
    if(!g.model.activeSelf)g.model.SetActive(true);
    foreach(var l in g.lanes){
-    bool open=l.relief||(l.mode!=1&&l.mode!=2)||l.openUntil>sys.tick;
+    bool open=l.arm==null||l.relief||l.openUntil>sys.tick;
     if(l.reader!=null)Paint(l.reader,l.paidUntil>sys.tick?new Color(.2f,5,1):l.service?gold:teal);
     if(l.downlight!=null)l.downlight.enabled=sys.night&&sys.detail>0&&Vector3.Distance(cam.transform.position,l.center)<(sys.detail==2?460:230);
     if(l.arrow!=null&&l.arrow.activeSelf!=open){l.arrow.SetActive(open);l.cross.SetActive(!open);}
+    if(l.rearGo!=null&&l.rearGo.activeSelf!=open){l.rearGo.SetActive(open);l.rearStop.SetActive(!open);}
     if(l.lamp!=null&&l.state!=open){l.state=open;Paint(l.lamp,open?new Color(.01f,6,.28f):new Color(6,.02f,.01f));}
-    if(l.arm!=null)l.arm.localRotation=Quaternion.RotateTowards(l.arm.localRotation,Quaternion.Euler(0,0,open?85:0),Time.deltaTime*210);
+    if(l.arm!=null)l.arm.localRotation=Quaternion.RotateTowards(l.arm.localRotation,Quaternion.Euler(0,0,open?85:0),Time.deltaTime*310);
    }
   }
  }
@@ -321,7 +394,7 @@ public partial class Desk:MonoBehaviour {
    if(count>0&&Btn(20,228,135,"Manual",true)){sys.command=2;more=false;page=offset=0;}
    Text(169,230,280,count>0?"Stop at a striped barrier":"Needs a longer vehicle lane",14,false,true);
    if(Btn(20,286,135,"Auto pass",count==0)){sys.command=3;more=false;page=offset=0;}
-   Text(169,288,280,"Collect at speed under a scanner",14,false,true);
+   Text(169,288,280,"Early opening on eligible lanes",14,false,true);
    if(count>0&&site.lanes.Count>1&&Btn(20,344,135,"Mixed")){sys.command=8;more=false;page=offset=0;}
    Text(169,346,280,count>0&&site.lanes.Count>1?"Alternate gates and pass lanes":"Mixed layout unavailable",14,false,true);
    Text(20,408,424,"Mixed preview. Restricted lanes stay automatic.",14,false,true);
@@ -406,5 +479,6 @@ public partial class Desk:MonoBehaviour {
  }
 }
 }
+
 
 

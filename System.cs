@@ -7,7 +7,7 @@ using UnityEngine;
 using N=Game.Net;
 using V=Game.Vehicles;
 using Money=Game.City.PlayerMoney;
-[assembly:System.Reflection.AssemblyVersion("0.9.5.0")]
+[assembly:System.Reflection.AssemblyVersion("0.9.6.0")]
 namespace SmartTollPlaza {
 public class Mod:Game.Modding.IMod{
  public void OnLoad(UpdateSystem u){
@@ -24,7 +24,7 @@ public partial class Release:GameSystemBase{
  protected override void OnUpdate(){World.GetExistingSystemManaged<Tolls>()?.Undo();}
 }
 public class Lane {
- public Renderer reader;public int paidUntil;public bool? state; public bool relief,service;public int until; public GameObject arrow,cross;
+ public Renderer reader;public int paidUntil;public bool? state; public bool relief,service;public int until; public GameObject arrow,cross,rearGo,rearStop;
  public bool manualOK;public bool both;public Entity id;public Vector3 center,forward;public int mode,queue,openUntil,traffic;public Transform arm;public Renderer lamp;public Light downlight;
 }
 public class Gate {
@@ -287,14 +287,14 @@ public partial class Tolls:GameSystemBase{
     float d=Vector3.Dot(l.center-(Vector3)EntityManager.GetComponentData<Game.Objects.Transform>(e).m_Position,l.forward);
     Visit v;if(!g.visits.TryGetValue(e,out v)){bool reverse=l.both&&d<0;v=new Visit(reverse?-d:d);v.reverse=reverse;g.visits[e]=v;}if(v.reverse)d=-d;
     if(v.seen==tick)continue;v.seen=tick;
-    if(v.paid)continue;
+    if(v.paid){if(d<0&&d> -18)l.openUntil=tick+32;continue;}
     int k=Kind(e);bool manual=!l.relief&&(l.mode==1||l.mode==2&&k>=4);
     if(d>0&&d<32&&k!=6&&!manual&&l.mode!=3&&l.mode!=5&&!l.service)
      Restrict(e,g.limit/3.6f*(g.weather&&wet?.7f:1f)*(busy&&g.smart?.8f:1f));
     if(d>=0&&d<32&&k!=6){
      if(EntityManager.HasComponent<Game.Objects.Moving>(e)&&Unity.Mathematics.math.lengthsq(EntityManager.GetComponentData<Game.Objects.Moving>(e).m_Velocity)<4)l.queue++;
      if(manual){Restrict(e,Math.Min(v.Limit(d,tick,g.upgrade?24:48),g.limit/3.6f*(g.weather&&wet?.7f:1f)));if(v.ready)l.openUntil=tick+45;}
-     else if(d<14)l.openUntil=tick+45;
+     else if(d<30)l.openUntil=tick+80;
     }
     if(k==6&&d<32)l.openUntil=tick+60;
     if(v.Crossing(d)){
@@ -363,6 +363,7 @@ public partial class Tolls:GameSystemBase{
  }
 }
 }
+
 
 
 

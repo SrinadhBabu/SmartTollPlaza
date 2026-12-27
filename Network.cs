@@ -25,14 +25,14 @@ public partial class Desk {
   if(g.style==1)Box(t,new Vector3(0,6.52f,-z),new Vector3(left+right,.24f,.14f),new Color(1,.36f,.02f));
   if(!g.compact){
    foreach(float x in new[]{-left+.14f,right-.14f})
-    for(int i=0;i<6;i++)Box(t,new Vector3(x,.045f,-8+i*1.35f),new Vector3(.12f,.025f,.88f),new Color(1.2f,1.2f,1.1f));
+    for(int i=0;i<6;i++)Box(t,new Vector3(x,.045f,-8+i*1.35f),new Vector3(.12f,.025f,.88f),new Color(.76f,.755f,.71f));
    if(l.mode==1||l.mode==2)Box(t,new Vector3(0,.052f,-5),new Vector3((left+right)*.73f,.025f,.24f),Color.white);
   }
   if(!placed&&g.office&&!g.compact&&(edgeL||edgeR)){
    placed=true;
    var p=new GameObject("Road office").transform;p.SetParent(t,false);
    p.localPosition=new Vector3(edgeL?-left-3.5f:right+3.5f,0,0);
-   Box(p,new Vector3(0,1.6f,0),new Vector3(3.8f,3.2f,6),silver);
+   Box(p,new Vector3(0,1.6f,0),new Vector3(3.8f,3.2f,6),concrete);
    Box(p,new Vector3(0,3.25f,0),new Vector3(4.3f,.32f,6.6f),paint);
    Box(p,new Vector3(0,3.65f,.8f),new Vector3(1.3f,.55f,1.5f),ink);
    for(int side=-1;side<=1;side+=2){
