@@ -7,7 +7,7 @@ using UnityEngine;
 using N=Game.Net;
 using V=Game.Vehicles;
 using Money=Game.City.PlayerMoney;
-[assembly:System.Reflection.AssemblyVersion("0.9.4.0")]
+[assembly:System.Reflection.AssemblyVersion("0.9.5.0")]
 namespace SmartTollPlaza {
 public class Mod:Game.Modding.IMod{
  public void OnLoad(UpdateSystem u){
@@ -24,23 +24,36 @@ public partial class Release:GameSystemBase{
  protected override void OnUpdate(){World.GetExistingSystemManaged<Tolls>()?.Undo();}
 }
 public class Lane {
+ public Renderer reader;public int paidUntil;public bool? state; public bool relief,service;public int until; public GameObject arrow,cross;
  public bool manualOK;public bool both;public Entity id;public Vector3 center,forward;public int mode,queue,openUntil,traffic;public Transform arm;public Renderer lamp;public Light downlight;
 }
 public class Gate {
+ public string name="Plaza";public int fallback,style,color,limit=30,pending;
+ public bool solar,office,pass,locals,green,returns,distance,congestion,enforce,weather=true,smart=true,peakExpress,maintenance;
+ public int Staff{get{int staff=office?24:0;foreach(var l in lanes)if(l.mode==1||l.mode==2)staff+=24;return staff;}}
+ public int Power=>lanes.Count*(solar?1:4);
+ public int Maintenance=>lanes.Count*8+(upgrade&&canopy?12:0);
+ public void Configure(Gate src){
+  name=src.name;style=src.style;color=src.color;limit=src.limit;
+  solar=src.solar;office=src.office;pass=src.pass;locals=src.locals;green=src.green;returns=src.returns;
+  distance=src.distance;congestion=src.congestion;enforce=src.enforce;weather=src.weather;smart=src.smart;
+  peakExpress=src.peakExpress;maintenance=src.maintenance;upgrade=src.upgrade;
+ }
  public Entity road;public Vector3 center;public List<Lane> lanes=new List<Lane>();public Account cash=new Account();
  public Dictionary<Entity,Visit> visits=new Dictionary<Entity,Visit>();public List<Entity> expired=new List<Entity>();
  public bool canopy,upgrade, compact;public int queue,peak,stops;public long wait;
  public GameObject model;
  public long credited,debited;
- public int Cost{get{int total=upgrade&&canopy?12:0;foreach(var l in lanes)total+=l.mode==1||l.mode==2?36:12;return total;}}
+ public int Cost=>Staff+Power+Maintenance;
  public void Change(Lane lane,int mode){
-  if(lane!=null){lane.mode=lane.manualOK||mode==3?mode:0;lane.openUntil=0;}
+  if(lane!=null){lane.mode=lane.manualOK||mode==3||mode>=4?mode:0;lane.openUntil=0;}
+  if(style==4&&lanes.Exists(l=>l.mode==1||l.mode==2))style=0;
   canopy=lanes.Exists(l=>l.mode==1||l.mode==2);
   if(model!=null){UnityEngine.Object.Destroy(model);model=null;}
  }
  public void Preset(int mode){
   int n=0;foreach(var l in lanes){
-   l.mode=l.manualOK?(mode==4?(n++%2==0?1:0):mode):0;l.openUntil=0;
+   l.mode=mode==5?5:l.manualOK?(mode==4?(n++%2==0?1:0):mode):0;l.openUntil=0;
   }
   Change(null,0);
  }
@@ -49,6 +62,24 @@ public partial class Tolls:GameSystemBase{
  static Desk ui;
  EntityQuery roads;
  internal List<Gate> gates=new List<Gate>();
+ internal Gate moving;
+ internal bool wet,night;
+ struct Trip {public float meter;public Entity road;public Vector3 point;public long minute; public Vector3 direction;}
+ readonly Dictionary<Entity,Trip> trips=new Dictionary<Entity,Trip>();
+ bool Local(Entity e){
+  Entity h=Entity.Null;
+  if(EntityManager.HasComponent<Game.Common.Owner>(e))h=EntityManager.GetComponentData<Game.Common.Owner>(e).m_Owner;
+  if(!EntityManager.HasComponent<Game.Citizens.Household>(h)&&EntityManager.HasComponent<V.PersonalCar>(e)){
+   var driver=EntityManager.GetComponentData<V.PersonalCar>(e).m_Keeper;
+   if(EntityManager.HasComponent<Game.Citizens.HouseholdMember>(driver))h=EntityManager.GetComponentData<Game.Citizens.HouseholdMember>(driver).m_Household;
+  }
+  return EntityManager.HasComponent<Game.Citizens.Household>(h)&&(EntityManager.GetComponentData<Game.Citizens.Household>(h).m_Flags&Game.Citizens.HouseholdFlags.MovedIn)!=0;
+ }
+ bool Electric(Entity e){
+  if(!EntityManager.HasComponent<Game.Prefabs.PrefabRef>(e))return false;
+  var p=EntityManager.GetComponentData<Game.Prefabs.PrefabRef>(e).m_Prefab;
+  return EntityManager.HasComponent<Game.Prefabs.CarData>(p)&&EntityManager.GetComponentData<Game.Prefabs.CarData>(p).m_EnergyType==V.EnergyTypes.Electricity;
+ }
  internal Gate preview;internal int current,tick,detail=1;internal bool live;
  internal string note="Choose Pick road, then click a road.";
  internal int command;internal long deposited;internal string bankStatus="Waiting for simulation";internal int balance;
@@ -63,7 +94,7 @@ public partial class Tolls:GameSystemBase{
  }
  public static void Hide(){if(ui!=null)UnityEngine.Object.Destroy(ui.gameObject);ui=null;}
  protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose p,GameMode m){
-  base.OnGameLoadingComplete(p,m);playing=m==GameMode.Game;note="Choose Pick road, then click a road.";ClearModels();cityName="";Hide();caps.Clear();gates.Clear();preview=null;current=tick=command=0;live=true;fault=false;bankStatus="Waiting for simulation";balance=0;deposited=0;
+  base.OnGameLoadingComplete(p,m);playing=m==GameMode.Game;note="Choose Pick road, then click a road.";ClearModels();cityName="";Hide();caps.Clear();gates.Clear();moving=null;trips.Clear();preview=null;current=tick=command=0;live=true;fault=false;bankStatus="Waiting for simulation";balance=0;deposited=0;
  }
  protected override void OnDestroy(){Undo();ClearModels();Hide();base.OnDestroy();}
  internal void Undo(){
@@ -150,12 +181,14 @@ public partial class Tolls:GameSystemBase{
    if(save){
     if(gates.Count==0){note="Place a plaza first.";return;}
     using(var w=new System.IO.BinaryWriter(System.IO.File.Create(path+".tmp"))){
-     w.Write(1);w.Write(gates.Count);
+     w.Write(2);w.Write(gates.Count);w.Write(live);w.Write(detail);
      foreach(var g in gates){
       var anchor=Mid(EntityManager.GetComponentData<N.Curve>(g.road));w.Write(anchor.x);w.Write(anchor.y);w.Write(anchor.z);w.Write(g.canopy);w.Write(g.upgrade);
       w.Write(g.cash.Rush);w.Write(g.cash.Discount);w.Write(g.cash.Faults);
       foreach(int price in g.cash.Prices)w.Write(price);
       w.Write(g.lanes.Count);foreach(var l in g.lanes)w.Write(l.mode);
+      w.Write(g.name);w.Write(g.style);w.Write(g.color);w.Write(g.limit);
+      foreach(bool flag in new[]{g.solar,g.office,g.pass,g.locals,g.green,g.returns,g.distance,g.congestion,g.enforce,g.weather,g.smart,g.peakExpress,g.maintenance})w.Write(flag);
      }
     }
     if(System.IO.File.Exists(path))System.IO.File.Replace(path+".tmp",path,null);
@@ -166,8 +199,8 @@ public partial class Tolls:GameSystemBase{
    var pending=new List<Gate>();
    using(var r=new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
    using(var list=roads.ToEntityArray(Allocator.Temp)){
-    if(r.ReadInt32()!=1)throw new System.IO.InvalidDataException();
-    int count=r.ReadInt32();if(count<1||count>12)throw new System.IO.InvalidDataException();
+    int format=r.ReadInt32();if(format!=1&&format!=2)throw new System.IO.InvalidDataException();
+    int count=r.ReadInt32();bool active=format==1?live:r.ReadBoolean();int quality=format==1?detail:Mathf.Clamp(r.ReadInt32(),0,2);if(count<1||count>12)throw new System.IO.InvalidDataException();
     for(int j=0;j<count;j++){
      Vector3 pt=new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
      Gate g=null;
@@ -178,9 +211,16 @@ public partial class Tolls:GameSystemBase{
      g.canopy=r.ReadBoolean()&&!g.compact;g.upgrade=r.ReadBoolean();g.cash.Rush=r.ReadBoolean();g.cash.Discount=r.ReadBoolean();g.cash.Faults=r.ReadBoolean();
      for(int i=0;i<7;i++)g.cash.Prices[i]=Mathf.Clamp(r.ReadInt32(),0,999);
      if(r.ReadInt32()!=g.lanes.Count){note="Lane count changed. No plazas restored.";return;}
-     foreach(var l in g.lanes)l.mode=Mathf.Clamp(r.ReadInt32(),0,3);
-     foreach(var l in g.lanes)if(!l.manualOK&&l.mode!=3)l.mode=0;g.Change(null,0);pending.Add(g);
+     foreach(var l in g.lanes)l.mode=Mathf.Clamp(r.ReadInt32(),0,format==1?3:5);
+     if(format==2){
+      g.name=r.ReadString();if(g.name.Length>22)throw new System.IO.InvalidDataException();
+      g.style=Mathf.Clamp(r.ReadInt32(),0,4);g.color=Mathf.Clamp(r.ReadInt32(),0,4);g.limit=Mathf.Clamp(r.ReadInt32(),10,100);
+      g.solar=r.ReadBoolean();g.office=r.ReadBoolean();g.pass=r.ReadBoolean();g.locals=r.ReadBoolean();g.green=r.ReadBoolean();g.returns=r.ReadBoolean();
+      g.distance=r.ReadBoolean();g.congestion=r.ReadBoolean();g.enforce=r.ReadBoolean();g.weather=r.ReadBoolean();g.smart=r.ReadBoolean();g.peakExpress=r.ReadBoolean();g.maintenance=r.ReadBoolean();
+     }
+     foreach(var l in g.lanes)if(!l.manualOK&&(l.mode==1||l.mode==2))l.mode=0;g.Change(null,0);pending.Add(g);
     }
+    live=active;detail=quality;
    }
    gates.AddRange(pending);current=0;preview=null;note="Restored "+pending.Count+" plazas.";
   }catch(Exception ex){note="Layout unavailable: "+ex.GetType().Name;}
@@ -199,8 +239,14 @@ public partial class Tolls:GameSystemBase{
   if(cmd==4&&gates.Count>0){var old=gates[current];if(old.model!=null)UnityEngine.Object.Destroy(old.model);gates.RemoveAt(current);current=0;note="Plaza removed.";return;}
   if((cmd!=2&&cmd!=3&&cmd!=8)||preview==null)return;
   var g=Inspect(preview.road);preview=null;
-  if(g==null||gates.Count>=12||gates.Exists(o=>o.road==g.road||Vector3.Distance(g.center,o.center)<6)){note="Invalid site, nearby plaza or 12-plaza limit.";return;}
+  if(moving!=null&&!gates.Contains(moving)){moving=null;note="Original plaza unavailable.";return;}
+  if(g==null||(moving==null&&gates.Count>=12)||gates.Exists(o=>o.road==g.road||Vector3.Distance(g.center,o.center)<6)){note="Invalid site, nearby plaza or 12-plaza limit.";return;}
   g.Preset(cmd==2?1:cmd==8?4:0);
+  if(moving!=null&&gates.Contains(moving)){
+   g.Configure(moving);if(g.compact)g.office=false;g.Change(null,0);g.cash=moving.cash;g.credited=moving.credited;g.debited=moving.debited;g.pending=moving.pending+250;
+   if(moving.model!=null)UnityEngine.Object.Destroy(moving.model);gates.Remove(moving);
+  }else{g.name="Plaza "+(gates.Count+1);g.pending=500*g.lanes.Count;}
+  moving=null;
   gates.Add(g);current=gates.Count-1;note="Placed. Check Money for city transfers.";
  }
  int Kind(Entity e){
@@ -224,8 +270,16 @@ public partial class Tolls:GameSystemBase{
   caps.Add(new Cap{e=e,before=n.m_MaxSpeed,limit=speed});n.m_MaxSpeed=speed;EntityManager.SetComponentData(e,n);
  }
  void Scan(Gate g,DateTime date){
-  g.cash.Cycle(date,g.Cost);g.queue=0;
+  g.cash.Cycle(date,g.Cost);if(g.pending>0){g.cash.Spend(g.pending);g.pending=0;}
+  bool busy=g.queue>=3;g.queue=0;
+  bool morning=date.Hour>=7&&date.Hour<10,evening=date.Hour>=16&&date.Hour<19;
+  long minute=date.Ticks/TimeSpan.TicksPerMinute;
+  int index=0;
   foreach(var l in g.lanes){
+   if(g.smart&&l.queue>=3)l.until=tick+240;
+   bool inbound=Vector3.Dot(l.forward,g.lanes[0].forward)>0;
+   l.service=g.maintenance&&date.Hour==2&&(date.Day%g.lanes.Count)==index++;
+   l.relief=l.service||(g.smart&&tick<l.until)||(g.peakExpress&&(inbound?morning:evening));
    l.queue=0;var objects=EntityManager.GetBuffer<N.LaneObject>(l.id,true);
    for(int i=0;i<objects.Length;i++){
     Entity e=objects[i].m_LaneObject;
@@ -234,10 +288,12 @@ public partial class Tolls:GameSystemBase{
     Visit v;if(!g.visits.TryGetValue(e,out v)){bool reverse=l.both&&d<0;v=new Visit(reverse?-d:d);v.reverse=reverse;g.visits[e]=v;}if(v.reverse)d=-d;
     if(v.seen==tick)continue;v.seen=tick;
     if(v.paid)continue;
-    int k=Kind(e);bool manual=l.mode==1||l.mode==2&&k>=4;
+    int k=Kind(e);bool manual=!l.relief&&(l.mode==1||l.mode==2&&k>=4);
+    if(d>0&&d<32&&k!=6&&!manual&&l.mode!=3&&l.mode!=5&&!l.service)
+     Restrict(e,g.limit/3.6f*(g.weather&&wet?.7f:1f)*(busy&&g.smart?.8f:1f));
     if(d>=0&&d<32&&k!=6){
      if(EntityManager.HasComponent<Game.Objects.Moving>(e)&&Unity.Mathematics.math.lengthsq(EntityManager.GetComponentData<Game.Objects.Moving>(e).m_Velocity)<4)l.queue++;
-     if(manual){Restrict(e,v.Limit(d,tick,g.upgrade?24:48));if(v.ready)l.openUntil=tick+45;}
+     if(manual){Restrict(e,Math.Min(v.Limit(d,tick,g.upgrade?24:48),g.limit/3.6f*(g.weather&&wet?.7f:1f)));if(v.ready)l.openUntil=tick+45;}
      else if(d<14)l.openUntil=tick+45;
     }
     if(k==6&&d<32)l.openUntil=tick+60;
@@ -245,10 +301,23 @@ public partial class Tolls:GameSystemBase{
      if(v.start>=0){g.stops++;g.wait+=tick-v.start;}
      l.traffic++;l.openUntil=tick+45;
      long key=((long)e.Version<<32)|(uint)e.Index;
-     if(l.mode!=3){
-      int fare=g.cash.Pay(key,k,date.Hour,!manual&&g.cash.Faults&&(e.Index+date.Day)%100==0);
-      if(fare>0)g.cash.Handle(manual);
+     Trip prior;
+     bool recent=trips.TryGetValue(e,out prior)&&minute>=prior.minute&&minute-prior.minute<=1440;
+     var dir=v.reverse?-l.forward:l.forward;
+     bool back=recent&&prior.road==g.road&&Vector3.Dot(dir,prior.direction)<0;
+     float meter=EntityManager.HasComponent<V.Odometer>(e)?EntityManager.GetComponentData<V.Odometer>(e).m_Distance:-1f;
+     int km=0;
+     if(recent&&prior.road!=g.road&&g.distance&&!l.service&&l.mode!=3&&k!=6&&!(l.mode==4&&k==3)){
+      float direct=Vector3.Distance(prior.point,g.center),delta=meter-prior.meter;
+      bool measured=prior.meter>=0&&delta>0&&delta>=direct*.95f&&delta<=250000;
+      if(!measured)g.fallback++;
+      km=Mathf.Clamp(Mathf.RoundToInt((measured?delta:direct)/1000f),0,250);
      }
+     if(trips.Count>=65536)trips.Clear();
+     trips[e]=new Trip{meter=meter,road=g.road,minute=minute,point=g.center,direction=dir};
+     bool free=l.mode==3||l.service||(l.mode==4&&k==3);
+     int fare=g.cash.Pay(key,free?6:k,date.Hour,!manual&&g.cash.Faults&&(e.Index+date.Day)%100==0,g,g.locals&&Local(e),g.green&&Electric(e),back,km,busy);
+     if(fare>0){g.cash.Handle(manual);l.paidUntil=tick+30;}
     }
    }g.queue+=l.queue;
   }
@@ -261,8 +330,9 @@ public partial class Tolls:GameSystemBase{
   if(fault)return;
   try{
    Undo();tick++;
+   var clock=World.GetExistingSystemManaged<Game.Simulation.TimeSystem>();if(clock==null)return;now=clock.GetCurrentDateTime();night=now.Hour<6||now.Hour>=18;
    if(gates.Count==0)return;
-   var clock=World.GetExistingSystemManaged<Game.Simulation.TimeSystem>();if(clock==null)return;now=clock.GetCurrentDateTime();
+   var climate=World.GetExistingSystemManaged<Game.Simulation.ClimateSystem>();wet=climate!=null&&climate.precipitation.value>.1f;
    var city=World.GetExistingSystemManaged<Game.Simulation.CitySystem>();
    Entity account=city==null?Entity.Null:city.City;
    bool available=account!=Entity.Null&&EntityManager.HasComponent<Money>(account);
@@ -293,6 +363,7 @@ public partial class Tolls:GameSystemBase{
  }
 }
 }
+
 
 
 

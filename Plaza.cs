@@ -6,7 +6,7 @@ public class PlazaMeshes:MonoBehaviour{
  public List<Mesh> owned=new List<Mesh>();
  void OnDestroy(){foreach(var m in owned)if(m!=null)Destroy(m);}
 }
-public class Desk:MonoBehaviour {
+public partial class Desk:MonoBehaviour {
  readonly Dictionary<Color,List<CombineInstance>> batches=new Dictionary<Color,List<CombineInstance>>();
  Transform root;
  Mesh cube;
@@ -34,7 +34,7 @@ public class Desk:MonoBehaviour {
  bool shown;
  Rect panel=new Rect(24,106,464,560);
 
- static string[] modes={"Auto pass","Manual","Freight","Free"};
+ static string[] modes={"Auto pass","Manual","Freight","Free","Bus pass","Express"};
  Material finish;
  bool unavailable;
  bool EnsureFinish(){
@@ -54,7 +54,7 @@ public class Desk:MonoBehaviour {
   Debug.LogError("Smart Toll Plaza: no supported HDRP material found.");
   return false;
  }
- void OnDestroy(){if(finish!=null)Destroy(finish);if(cube!=null)Destroy(cube);}
+ void OnDestroy(){if(previewModel!=null&&previewModel.model!=null)Destroy(previewModel.model);if(finish!=null)Destroy(finish);if(cube!=null)Destroy(cube);}
  Renderer Box(Transform p,Vector3 pos,Vector3 size,Color color){
   if(!movable){Part(p,pos,size,color,Quaternion.identity);return null;}
   var o=GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -74,7 +74,16 @@ public class Desk:MonoBehaviour {
   for(int i=0;i<16;i++)Box(p,new Vector3(0,.14f,-4.7f+i*.625f),new Vector3(1.06f,.19f,.62f),i%2==0?steel:amber);
   Box(p,new Vector3(0,.72f,0),new Vector3(.89f,1,2.16f),cream);
   Box(p,new Vector3(0,1.24f,0),new Vector3(.99f,.09f,2.26f),amber);
-  Box(p,new Vector3(0,1.89f,0),new Vector3(.86f,1.23f,2.1f),glass);
+  // Open side windows reveal the counter, seat and ticket terminal.
+  foreach(int end in new[]{-1,1})Box(p,new Vector3(0,1.89f,1.04f*end),new Vector3(.84f,1.16f,.026f),glass);
+  Box(p,new Vector3(0,1.31f,-.54f),new Vector3(.89f,.08f,.74f),silver);
+  Box(p,new Vector3(0,1.5f,-.67f),new Vector3(.06f,.35f,.06f),steel);
+  Box(p,new Vector3(0,1.72f,-.67f),new Vector3(.49f,.31f,.08f),steel);
+  Box(p,new Vector3(0,1.72f,-.62f),new Vector3(.44f,.26f,.015f),cyan);
+  Box(p,new Vector3(0,1.37f,-.31f),new Vector3(.38f,.04f,.14f),ink);
+  Box(p,new Vector3(0,1.36f,.38f),new Vector3(.49f,.12f,.48f),ink);
+  Box(p,new Vector3(0,1.64f,.63f),new Vector3(.49f,.6f,.08f),teal);
+  Box(p,new Vector3(0,2.42f,0),new Vector3(.86f,.08f,2.1f),warm);
   foreach(int side in new[]{-1,1}){
    foreach(float z in new[]{-1.04f,0,1.04f})Box(p,new Vector3(.425f*side,1.9f,z),new Vector3(.055f,1.25f,.065f),steel);
    Box(p,new Vector3(.45f*side,.55f,0),new Vector3(.025f,.15f,2.1f),steel);
@@ -109,6 +118,8 @@ public class Desk:MonoBehaviour {
    cube=new Mesh();cube.SetVertices(vertices);cube.SetUVs(0,uv);cube.SetTriangles(tris,0);cube.RecalculateNormals();cube.RecalculateTangents();
   }
   g.model=new GameObject("Toll plaza");root=g.model.transform;root.position=g.center;batches.Clear();movable=false;
+  var teal=paints[g.color==0?g.style:g.color];
+  bool placed=false;
   var posts=new List<Vector3>();
   foreach(var l in g.lanes){
    var t=new GameObject("Lane").transform;t.SetParent(root,false);t.position=l.center;t.rotation=Quaternion.LookRotation(l.forward);
@@ -120,10 +131,12 @@ public class Desk:MonoBehaviour {
    }
    float width=left+right,x=(right-left)*.5f;
    bool booth=l.mode==1||l.mode==2;
-   float z=g.compact?1.65f:g.canopy?5.4f:2.75f;
+   float z=g.compact?1.65f:g.style==4?1f:g.style==3?2f:g.canopy?5.4f:2.75f;
+   float rise=new[]{.72f,.12f,.35f,.22f,.05f}[g.style];
+   Details(g,l,t,left,right,z,rise,edgeL,edgeR,ref placed);
    for(int j=0;j<12;j++){
     float z0=z*(j/6f-1),z1=z*((j+1)/6f-1);
-    float y0=6.3f+.72f*(1-z0*z0/(z*z)),y1=6.3f+.72f*(1-z1*z1/(z*z));
+    float y0=6.3f+rise*(1-z0*z0/(z*z)),y1=6.3f+rise*(1-z1*z1/(z*z));
     var rot=Quaternion.Euler(-Mathf.Atan2(y1-y0,z1-z0)*Mathf.Rad2Deg,0,0);
     Part(t,new Vector3(x,(y0+y1)/2,(z0+z1)/2),new Vector3(width+.035f,.16f,new Vector2(z1-z0,y1-y0).magnitude+.025f),silver,rot);
     if(j%2==0)Box(t,new Vector3(x,y0+.09f,z0),new Vector3(width,.05f,.07f),ink);
@@ -142,7 +155,7 @@ public class Desk:MonoBehaviour {
      Beam(t,new Vector3(side,4.95f,z*f),new Vector3(side,6,z*f+.95f),.16f,ink);
     }
    }
-   if(g.canopy){
+   if(g.canopy&&booth){
     foreach(float side in new[]{-left,right}){
      bool edge=side<0?edgeL:edgeR;
      if(!edge&&Mathf.Abs(side)<1.86f)continue;
@@ -158,7 +171,7 @@ public class Desk:MonoBehaviour {
     Box(t,new Vector3(.95f*dir,5.84f,0),new Vector3(.2f,.12f,z*1.25f),warm);
    }
    Box(t,new Vector3(0,5.68f,-z-.18f),new Vector3(2.75f,.78f,.17f),ink);
-   Sign(t,booth?"TOLL":l.mode==3?"FREE":"PASS",-z-.28f,booth?warm:cyan);
+   Sign(t,booth?"TOLL":l.mode==3?"FREE":g.style==1?"FAST":"PASS",-z-.28f,booth?warm:cyan);
    Box(t,new Vector3(.68f,5.44f,z*.68f),new Vector3(.44f,.33f,.72f),ink);
    Box(t,new Vector3(.68f,5.44f,z*.68f-.37f),new Vector3(.26f,.16f,.05f),cyan);
    l.arm=null;l.downlight=null;
@@ -177,7 +190,9 @@ public class Desk:MonoBehaviour {
     movable=false;
    }
    movable=true;
-   l.lamp=Box(t,new Vector3(1.05f,5.69f,-z-.3f),new Vector3(.26f,.26f,.07f),Color.white);
+   l.reader=Box(t,new Vector3(0,5.24f,-z-.26f),new Vector3(1.45f,.065f,.045f),teal);
+   l.state=null;l.cross.SetActive(false);if(l.arm!=null){l.cross.SetActive(true);l.arrow.SetActive(false);}
+   l.lamp=Box(t,new Vector3(1.05f,5.69f,-z-.3f),new Vector3(.075f,.075f,.07f),Color.white);
    movable=false;
    try{var lightObj=new GameObject("Canopy light");lightObj.transform.SetParent(t,false);lightObj.transform.localPosition=new Vector3(0,5.45f,-.6f);
    lightObj.transform.localRotation=Quaternion.Euler(90,0,0);
@@ -190,15 +205,25 @@ public class Desk:MonoBehaviour {
  void Update(){
   if(sys==null)return;
   var cam=Camera.main;if(cam==null)return;
+  if(previewModel!=sys.preview){
+   if(previewModel!=null&&previewModel.model!=null)Destroy(previewModel.model);
+   previewModel=sys.preview;
+   if(previewModel!=null&&EnsureFinish()){
+    previewModel.Preset(4);
+    try{Build(previewModel);}catch(System.Exception ex){if(previewModel.model!=null)Destroy(previewModel.model);Debug.LogWarning(ex.Message);}
+   }
+  }
   foreach(var g in sys.gates){
    bool near=Vector3.Distance(cam.transform.position,g.center)<350+350*sys.detail;
    if(!near){if(g.model!=null)g.model.SetActive(false);continue;}
    if(g.model==null){if(!EnsureFinish())return;try{Build(g);}catch(System.Exception ex){Debug.LogWarning("Toll model failed: "+ex);sys.note="Rendering unavailable. Marker active.";if(g.model!=null)Destroy(g.model);g.model=new GameObject("Marker only");continue;}}
    if(!g.model.activeSelf)g.model.SetActive(true);
    foreach(var l in g.lanes){
-    bool open=(l.mode!=1&&l.mode!=2)||l.openUntil>sys.tick;
-    if(l.downlight!=null)l.downlight.enabled=sys.detail>0&&Vector3.Distance(cam.transform.position,l.center)<(sys.detail==2?460:230);
-    if(l.lamp!=null)Paint(l.lamp,open?new Color(.01f,6,.28f):new Color(6,.02f,.01f));
+    bool open=l.relief||(l.mode!=1&&l.mode!=2)||l.openUntil>sys.tick;
+    if(l.reader!=null)Paint(l.reader,l.paidUntil>sys.tick?new Color(.2f,5,1):l.service?gold:teal);
+    if(l.downlight!=null)l.downlight.enabled=sys.night&&sys.detail>0&&Vector3.Distance(cam.transform.position,l.center)<(sys.detail==2?460:230);
+    if(l.arrow!=null&&l.arrow.activeSelf!=open){l.arrow.SetActive(open);l.cross.SetActive(!open);}
+    if(l.lamp!=null&&l.state!=open){l.state=open;Paint(l.lamp,open?new Color(.01f,6,.28f):new Color(6,.02f,.01f));}
     if(l.arm!=null)l.arm.localRotation=Quaternion.RotateTowards(l.arm.localRotation,Quaternion.Euler(0,0,open?85:0),Time.deltaTime*210);
    }
   }
@@ -228,6 +253,7 @@ public class Desk:MonoBehaviour {
  bool Switch(int y,string name,bool value){
   Text(20,y,320,name);return Btn(363,y,81,value?"On":"Off",value)?!value:value;
  }
+ Gate previewModel;
  bool picking;
  void Markers(){
   var cam=Camera.main;if(cam==null)return;
@@ -237,9 +263,9 @@ public class Desk:MonoBehaviour {
    float x=v.x,y=Screen.height-v.y;
    if(shown&&panel.Contains(new Vector2(x,y-38)))continue;
    Fill(x-2,y-24,4,24,mint);Fill(x-5,y-4,10,8,mint);
-   if(Btn(x-47,y-54,94,"TOLL  "+(i+1),shown&&sys.current==i)){
+   if(Btn(x-47,y-54,94,g.name.Length<=10?g.name:"TOLL  "+(i+1),shown&&sys.current==i)){
     if(!shown){panel.x=Screen.width-488;panel.y=108;}
-    shown=true;sys.current=i;offset=page=0;picking=confirm=false;sys.preview=null;sys.note="Selected toll "+(i+1);
+    shown=true;more=false;sys.moving=null;sys.current=i;offset=page=0;picking=confirm=false;sys.preview=null;sys.note="Selected toll "+(i+1);
    }
   }
   if(sys.preview==null)return;
@@ -281,8 +307,8 @@ public class Desk:MonoBehaviour {
  void Draw(int id){
   Fill(0,0,464,560,navy);Fill(0,0,464,4,mint);
   Text(20,12,245,"Smart Toll Plaza",21,true);
-  Text(265,12,130,"BETA    /    0.9.4",12,true,true);
-  if(Btn(408,11,36,"X")){shown=picking=confirm=false;sys.preview=null;}
+
+  if(Btn(408,11,36,"X")){shown=picking=confirm=false;sys.moving=null;sys.preview=null;}
   GUI.DragWindow(new Rect(0,0,397,44));
   Text(20,46,425,sys.note,13,false,true);
   if(sys.preview!=null){
@@ -290,22 +316,22 @@ public class Desk:MonoBehaviour {
    int count=site.lanes.FindAll(l=>l.manualOK).Count;
    if(Btn(20,82,198,"Pick another road")){sys.preview=null;picking=true;return;}
    if(Btn(226,82,218,"Cancel placement")){sys.preview=null;sys.note="Placement canceled.";return;}
-   Text(20,140,420,"Choose how drivers pay",20,true);
+   Text(20,140,420,sys.moving!=null?"Move plaza  /  $250":"Build plaza  /  "+Cash(500*site.lanes.Count),20,true);
    Text(20,176,424,site.lanes.Count+" lanes    /    "+count+" eligible for barriers",15,false,true);
-   if(count>0&&Btn(20,228,135,"Manual",true)){sys.command=2;page=offset=0;}
+   if(count>0&&Btn(20,228,135,"Manual",true)){sys.command=2;more=false;page=offset=0;}
    Text(169,230,280,count>0?"Stop at a striped barrier":"Needs a longer vehicle lane",14,false,true);
-   if(Btn(20,286,135,"Auto pass",count==0)){sys.command=3;page=offset=0;}
+   if(Btn(20,286,135,"Auto pass",count==0)){sys.command=3;more=false;page=offset=0;}
    Text(169,288,280,"Collect at speed under a scanner",14,false,true);
-   if(count>0&&site.lanes.Count>1&&Btn(20,344,135,"Mixed")){sys.command=8;page=offset=0;}
+   if(count>0&&site.lanes.Count>1&&Btn(20,344,135,"Mixed")){sys.command=8;more=false;page=offset=0;}
    Text(169,346,280,count>0&&site.lanes.Count>1?"Alternate gates and pass lanes":"Mixed layout unavailable",14,false,true);
-   Text(20,408,424,"Shared, transit and short lanes stay automatic.",14,false,true);
+   Text(20,408,424,"Mixed preview. Restricted lanes stay automatic.",14,false,true);
    Text(20,452,424,"Operating costs per lane per game day",14,true);
    Text(20,484,424,"Manual  $36 + $2 per paid crossing",14,false,true);
    Text(20,511,424,"Auto pass  $12 + $1 per paid crossing",14,false,true);
    confirm=false;return;
   }
   if(Btn(20,82,190,picking?"Cancel picking":"+  Pick road",true)){
-   picking=!picking;confirm=false;sys.note=picking?"Click anywhere along a vehicle road.":"Selection canceled.";
+   sys.moving=null;picking=!picking;confirm=false;sys.note=picking?"Click anywhere along a vehicle road.":"Selection canceled.";
   }
   if(sys.gates.Count==0){
    if(Btn(219,82,225,"Restore layout"))sys.command=6;
@@ -319,23 +345,24 @@ public class Desk:MonoBehaviour {
    return;
   }
   if(Btn(219,82,225,sys.gates.Count==1?"Locate plaza 01":"Plaza "+(sys.current+1)+" / "+sys.gates.Count+"      Next >")){
-   sys.current=(sys.current+1)%sys.gates.Count;offset=0;confirm=false;sys.command=7;
+   picking=false;sys.moving=null;sys.current=(sys.current+1)%sys.gates.Count;offset=0;confirm=false;sys.command=7;
   }
   var g=sys.gates[sys.current];var a=g.cash;
-  string[] tabs={"Overview","Money","Lanes","Rates","Settings"};
+  string[] tabs=more?new[]{"Design","Traffic","Passes","Reports","Network"}:new[]{"Overview","Money","Lanes","Rates","Settings"};
+  if(Btn(265,11,132,more?"<   Main":"More tools   >")){more=!more;page=0;confirm=false;}
   for(int i=0;i<5;i++)if(Btn(20+i*86,128,80,tabs[i],page==i)){page=i;confirm=false;}
-  if(page==0){
+  if(more)Extra(g);else if(page==0){
    Metric(0,0,"TODAY   /   VEHICLES",a.TodayCount);Metric(1,0,"TODAY   /   INCOME  $",a.Today);
    Metric(0,1,"TODAY   /   COSTS  $",a.TodayExpenses);Metric(1,1,"TODAY   /   NET  $",a.Today-a.TodayExpenses);
    Row(337,"Queue  "+g.queue+"    Peak  "+g.peak,g.lanes.Count+" lanes");
    Row(379,"City change this session",Cash(g.credited-g.debited),true);
    Text(20,426,424,sys.bankStatus+"    /    City balance  "+Cash(sys.balance),15,true);
-   Text(20,461,424,"Week  "+Cash(a.Week)+"       Month  "+Cash(a.Month),14,false,true);
+   Text(20,461,424,g.name+"    /    "+designs[g.style]+"   /   "+(sys.night?"Night":"Day"),14,false,true);
   }else if(page==1){
-   Text(20,172,422,"THIS PLAZA    /    SESSION",13,true,true);
-   Row(205,"Tolls collected",Cash(a.Total));Row(244,"Processing costs",Cash(-a.Handling));
+   Text(20,172,422,g.name+"   /   SESSION",13,true,true);
+   Row(205,"Tolls "+Cash(a.Total),"Build "+Cash(-a.Capital));Row(244,"Processing costs",Cash(-a.Handling));
    Row(283,"Upkeep  "+Cash(g.Cost)+" per day",Cash(-a.Upkeep));
-   Row(322,"Operating result",Cash(a.Total-a.Expenses),true);
+   Row(322,"Operating result",Cash(a.Total-a.Expenses+a.Capital),true);
    Row(361,"City received",Cash(g.credited));Row(400,"City paid",Cash(-g.debited));
    Text(20,439,425,sys.bankStatus+"    /    City funds  "+Cash(sys.balance),14,true);
    Text(20,469,425,"All plazas credited to city, net   "+Cash(sys.deposited),14,false,true);
@@ -348,18 +375,20 @@ public class Desk:MonoBehaviour {
    for(int i=offset;i<System.Math.Min(offset+5,g.lanes.Count);i++){
     var l=g.lanes[i];int y=249+38*(i-offset);
     Text(22,y,60,(i+1).ToString("00"),15,true);Text(103,y,65,l.queue.ToString());Text(181,y,75,l.traffic.ToString());
-    if(Btn(260,y,184,modes[l.mode]+(l.manualOK?"  >":"  /  restricted"),l.mode==1))g.Change(l,l.manualOK?(l.mode+1)%4:3-l.mode);
+    if(Btn(260,y,184,(l.service?"Service":l.relief?"Auto relief":modes[l.mode])+(l.manualOK?"  >":"  /  restricted"),l.mode==1))g.Change(l,l.manualOK?(l.mode+1)%6:l.mode==0?3:(l.mode+1)%6);
    }
    if(g.lanes.Count>5&&Btn(20,449,424,"Next lanes   "+(offset+1)+" - "+Mathf.Min(offset+5,g.lanes.Count)+" of "+g.lanes.Count))offset=offset+5>=g.lanes.Count?0:offset+5;
-   if(g.lanes.Count<=5)Text(20,448,420,"Restricted lanes allow auto pass or free travel.",13,false,true);
+   if(g.lanes.Count<=5)Text(20,448,420,"Bus pass exempts buses. Express has no speed cap.",13,false,true);
   }else if(page==3){
    Text(20,176,425,"VEHICLE                 RECEIPTS                 BASE FEE",13,true,true);
+   int oldPrice=a.Prices[0];
    for(int i=0;i<6;i++){
     int y=214+41*i;Text(20,y,110,Account.Names[i],15,true);Text(145,y,123,Cash(a.ByType[i]),14,false,true);
     if(Btn(283,y,40,"-"))a.Prices[i]=System.Math.Max(0,a.Prices[i]-1);
     Text(337,y,64,Cash(a.Prices[i]),16,true);
     if(Btn(404,y,40,"+"))a.Prices[i]=System.Math.Min(999,a.Prices[i]+1);
    }
+   if(oldPrice!=a.Prices[0])g.Change(null,0);
    Text(20,464,424,"Emergency vehicles always pass free.",14,false,true);
   }else{
    sys.live=Switch(179,"Apply income and costs to city",sys.live);
@@ -377,4 +406,5 @@ public class Desk:MonoBehaviour {
  }
 }
 }
+
 

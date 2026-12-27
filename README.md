@@ -1,55 +1,25 @@
-# Smart Toll Plaza
+# Smart Toll Plaza 0.9.5 • Untested beta for Cities: Skylines II
 
-[Paradox Mods • 0.9.4 beta](https://mods.paradoxplaza.com/mods/174451/Windows)
+Compiled against the installed game assemblies. No gameplay testing. Use a separate save. The cover is illustrative. Do not load two versions together.
 
-Build a toll plaza with manual barriers, automatic pass lanes or a mix of both. This Cities Skylines II code mod uses the base game and requires no paid DLC.
+## Placement and management
+Choose Pick road, click a road, then confirm Manual, Auto pass or Mixed. The 3D preview shows a sample layout at the segment midpoint. Road geometry determines the number of usable vehicle lanes. Long straight roads with clear shoulders work best. Short, shared or steep lanes and some transit lanes only allow electronic collection or exemptions. No intersection, terrain, sidewalk or bridge clearance check. The model can overlap trees, medians or adjacent buildings.
 
-## 0.9.4 beta • Please use a separate save
-This update has not been tested in game. The cover is an illustration. The models use procedural geometry. Lighting, vehicle clearance, stopping behavior and budget changes need in-game verification.
+Lanes cycles through Auto pass, Manual, Freight (trucks stop), Free, Bus pass (buses free) and Express (no speed cap). Emergency vehicles are exempt. The automated approach cap starts at 30 km/h. Manual gates request a stop. The overhead number shows the base car price. Green and red signs reflect gate state. A light strip flashes on collection. Nearby spotlights run from 18:00 to 06:00 at Balanced or High detail.
 
-## Place or upgrade a plaza
-1. Open Smart Toll Plaza and choose Pick road. Click a vehicle road and check the highlighted lanes at the segment midpoint.
-2. Choose Manual, Auto pass or Mixed. Right-click to cancel road picking.
-3. Open Lanes to change an existing site without removing it. Use the buttons above the lane list for presets or click a lane mode to cycle through its options. Freight requests stops for trucks and heavy freight.
-4. Use Locate in the regular city camera. Numbered markers appear while the panel is open. Choose Balanced or High for nearby canopy lights.
+## More tools
+- Design offers five procedural variations, color presets, a plaza name, solar panels, an optional office and relocation. Scanner sets lanes to express. Leave around six metres clear for the decorative office. Move preserves the account and policies and uses the new layout you choose.
+- Traffic offers a wet weather speed reduction, queue relief at three slow vehicles per lane, peak automatic collection by direction and optional daily maintenance. Maintenance releases one lane for free passage from 02:00 to 03:00. These controls change payment and speed behavior only. They do not add, reverse, physically close or reserve road lanes or change route selection.
+- Passes offers a monthly car/taxi cap of ten base fares per vehicle and plaza, resident and electric discounts, a return discount on an opposite crossing at the same consecutive site within 24 hours, and a congestion surcharge. Distance adds $1 per rounded kilometre since the last different plaza within 24 hours, capped at 250 km. The mod checks the vehicle odometer first and falls back to direct distance when missing or implausible. The panel counts fallbacks. Optional simulated failures can add a simulated $25 fine. No tickets are issued to citizens.
+- Reports shows costs, revenue and traffic by period, 30 completed days of history, a daily expense breakdown and estimated recovery using session net income and elapsed completed days. Network shows relative plaza positions, live queue colors and a clickable session profit ranking.
 
-Manual lanes have striped moving arms and illuminated TOLL signs. Automatic lanes use PASS signs and overhead scanners without a stop. Short lanes under 23 m, shared two-way lanes, transit-only lanes, roundabouts and steep approaches stay electronic or free. One restricted lane no longer forces the entire plaza into automatic mode. For the best clearance, choose a wide, straight road with empty shoulders. The mod does not widen roads, reroute drivers or close lanes.
+## City funds
+Transfers start enabled. Construction costs $500 per lane, relocation $250 per move, booked at the next simulation update. Daily costs include $8 maintenance and $4 power per lane ($1 with solar), $24 staff per manual or freight lane, $24 for an office and $12 for optional faster gates when staffed lanes exist. Paid transactions cost $2 manual or $1 electronic. Money shows actual balance changes separately. Unlimited funds and disabled transfers use estimates. No driver deductions or native budget line. Treasury behavior, lights, placement, traffic and shader compatibility require in-game verification.
 
-## City money
-City transfers start ON in a standard city. To disable them for the session, open Settings. Unlimited funds cities use estimates only. Rates vary by vehicle type. Emergency vehicles pass free. The mod credits the city directly without debiting individual drivers.
+## Local layouts
+Select Save layout before leaving. Restore layout in an empty session in the same city. One local file per city name, up to 12 plazas. Reads 0.9.4 layouts. Saving replaces the file in the new format. Back up old layouts before saving. City edits may prevent restore. Counters, travel and pass history are session-only. Tracking is bounded to 65,536 recent vehicles across the network and 32,768 monthly cap entries per plaza.
 
-- Manual and freight lanes cost $36 per game day. Each paid stop costs $2.
-- Automatic and free lanes cost $12 per game day. A paid electronic crossing costs $1.
-- Faster gates add $12 per plaza per game day while manual gates are present.
-- Upkeep accrues by game minute. Charges can exceed receipts. The Money tab separates operating results from changes recorded in the city balance. No separate line appears in the built-in budget report.
+[Feedback](https://forum.paradoxplaza.com/forum/threads/smart-toll-plaza-beta.1957257/) • [Project](https://github.com/SrinadhBabu/SmartTollPlaza)
 
-## Layouts
-Choose Save layout before leaving. Restore layout in an empty session using the same city name. Up to 12 plazas share one local layout per city name. Counters reset on reload. Road edits may prevent restoration. Keep only one copy installed.
-
-[Feedback and Skyve discussion](https://forum.paradoxplaza.com/forum/threads/smart-toll-plaza-beta.1957257/) • [Source](https://github.com/SrinadhBabu/SmartTollPlaza) • [Report an issue](https://github.com/SrinadhBabu/SmartTollPlaza/issues)
-
-## Build from source
-
-Use PowerShell 7 with the bundled Microsoft.CodeAnalysis assemblies and your own copy of Cities Skylines II. Run the following command from this directory, replacing the example path with your local game folder.
-
-~~~powershell
-.\Build.ps1 -Managed 'D:\SteamLibrary\steamapps\common\Cities Skylines II\Cities2_Data\Managed'
-~~~
-
-The output is Package/SmartTollPlaza.dll. Game libraries are not redistributed. Build output may vary with compiler and game versions.
-
-The local DLL submitted for version 0.9.4 has this SHA-256 checksum.
-
-~~~text
-2A799832D8F1D1AE2073318EC94420C37FAA578E0181494738B3C83768932C51
-~~~
-
-## Code guide
-
-- System.cs handles road selection, vehicle detection, optional treasury changes and local storage.
-- Ledger.cs handles billing, discounts and stop timing.
-- Plaza.cs draws the dashboard and plaza models.
-
-Layouts are written under ModsData/SmartTollPlaza in the game's persistent data folder. The mod has no network client or telemetry.
-
-
+## Build
+Run Build.ps1 in PowerShell 7 with -Managed pointing to Cities2_Data\Managed. The output is Package\SmartTollPlaza.dll.
