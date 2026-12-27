@@ -7,7 +7,7 @@ using UnityEngine;
 using N=Game.Net;
 using V=Game.Vehicles;
 using Money=Game.City.PlayerMoney;
-[assembly:System.Reflection.AssemblyVersion("0.9.6.0")]
+[assembly:System.Reflection.AssemblyVersion("0.9.7.0")]
 namespace SmartTollPlaza {
 public class Mod:Game.Modding.IMod{
  public void OnLoad(UpdateSystem u){
@@ -25,7 +25,7 @@ public partial class Release:GameSystemBase{
 }
 public class Lane {
  public Renderer reader;public int paidUntil;public bool? state; public bool relief,service;public int until; public GameObject arrow,cross,rearGo,rearStop;
- public bool manualOK;public bool both;public Entity id;public Vector3 center,forward;public int mode,queue,openUntil,traffic;public Transform arm;public Renderer lamp;public Light downlight;
+ public int oldIndex; public bool manualOK;public bool both;public Entity id;public Vector3 center,forward;public int mode,queue,openUntil,traffic;public Transform arm;public Renderer lamp;public Light downlight;
 }
 public class Gate {
  public string name="Plaza";public int fallback,style,color,limit=30,pending;
@@ -39,7 +39,7 @@ public class Gate {
   distance=src.distance;congestion=src.congestion;enforce=src.enforce;weather=src.weather;smart=src.smart;
   peakExpress=src.peakExpress;maintenance=src.maintenance;upgrade=src.upgrade;
  }
- public Entity road;public Vector3 center;public List<Lane> lanes=new List<Lane>();public Account cash=new Account();
+ public int oldCount;public Vector3 axis;public Entity road;public Vector3 center;public List<Lane> lanes=new List<Lane>();public Account cash=new Account();
  public Dictionary<Entity,Visit> visits=new Dictionary<Entity,Visit>();public List<Entity> expired=new List<Entity>();
  public bool canopy,upgrade, compact;public int queue,peak,stops;public long wait;
  public GameObject model;
@@ -125,9 +125,70 @@ public partial class Tolls:GameSystemBase{
    g.lanes.Add(new Lane{both=both,manualOK=ok,id=l,center=mid,forward=d});
   }
   if(g.lanes.Count==0)return null;
-  g.compact=!g.lanes.Exists(l=>l.manualOK);g.center=Vector3.zero;foreach(var lane in g.lanes)g.center+=lane.center;g.center/=g.lanes.Count;
-  Vector3 right=Vector3.Cross(Vector3.up,Direction(curve));
-  g.lanes.Sort((x,y)=>Vector3.Dot(x.center-y.center,right).CompareTo(0f));return g;
+  // Retain the old lateral order to read saved mode arrays from 0.9.4–6.
+  g.axis=Direction(curve);
+  if(g.axis.sqrMagnitude<.9f)return null;
+  var right=Vector3.Cross(Vector3.up,g.axis).normalized;
+  g.lanes.Sort((x,y)=>Vector3.Dot(x.center-y.center,right).CompareTo(0f));
+  var candidates=g.lanes;g.oldCount=candidates.Count;
+  for(int i=0;i<candidates.Count;i++)candidates[i].oldIndex=i;
+  candidates.RemoveAll(l=>!MotorLane(l.id));
+  // Every lane must intersect the same plane. Offset it if a lane splits at the midpoint.
+  var best=new List<Lane>();int score=0;
+  foreach(float shift in new[]{0f,9f,-9f}){
+   if(shift!=0&&curve.m_Length<44)break;
+   var row=new List<Lane>();int points=0;
+   foreach(var original in candidates){
+    var c=EntityManager.GetComponentData<N.Curve>(original.id);
+    float a=Vector3.Dot((Vector3)c.m_Bezier.a-g.center,g.axis)-shift;
+    float b=Vector3.Dot((Vector3)c.m_Bezier.d-g.center,g.axis)-shift;
+    if(a*b>=0||Mathf.Min(Mathf.Abs(a),Mathf.Abs(b))<1.5f)continue;
+    float lo=0,hi=1;
+    for(int k=0;k<16;k++){
+     float t=(lo+hi)*.5f;
+     if((Vector3.Dot(Point(c,t)-g.center,g.axis)-shift)*a>0)lo=t;else hi=t;
+    }
+    float f=(lo+hi)*.5f;
+    var p=Point(c,f);var tangent=(Point(c,f+.001f)-Point(c,f-.001f)).normalized;
+    float dir=Vector3.Dot(tangent,g.axis);
+    if(Mathf.Abs(dir)<.85f||Mathf.Abs(p.y-g.center.y)>5||row.Exists(x=>x.id==original.id||Vector3.Distance(x.center,p)<1.4f))continue;
+    bool manual=original.manualOK&&Mathf.Min(Mathf.Abs(a),Mathf.Abs(b))>=8;
+    row.Add(new Lane{id=original.id,oldIndex=original.oldIndex,center=p,forward=dir<0?-g.axis:g.axis,both=original.both,manualOK=manual});
+    points+=100+(manual?1:0);
+   }
+   if(points>score){score=points;best=row;}
+   if(row.Count==candidates.Count&&row.TrueForAll(x=>x.manualOK))break;
+  }
+  if(best.Count==0)return null;
+  g.lanes=best;g.compact=!best.Exists(l=>l.manualOK);
+  g.center=Vector3.zero;foreach(var l in best)g.center+=l.center;g.center/=best.Count;
+  best.Sort((x,y)=>Vector3.Dot(x.center-y.center,right).CompareTo(0f));return g;
+ }
+ static Vector3 Point(N.Curve c,float t){
+  var b=c.m_Bezier;float u=1-t;
+  return (Vector3)(u*u*u*b.a+3*u*u*t*b.b+3*u*t*t*b.c+t*t*t*b.d);
+ }
+ bool MotorLane(Entity l){
+  if(EntityManager.HasComponent<N.MasterLane>(l))return false;
+  if(!EntityManager.HasComponent<Game.Prefabs.PrefabRef>(l))return false;
+  var p=EntityManager.GetComponentData<Game.Prefabs.PrefabRef>(l).m_Prefab;
+  if(EntityManager.HasComponent<Game.Prefabs.NetLaneData>(p)){
+   var flags=EntityManager.GetComponentData<Game.Prefabs.NetLaneData>(p).m_Flags;
+   if((flags&(Game.Prefabs.LaneFlags.BicyclesOnly|Game.Prefabs.LaneFlags.Master|Game.Prefabs.LaneFlags.Virtual))!=0)return false;
+  }
+  return EntityManager.HasComponent<Game.Prefabs.CarLaneData>(p)&&(EntityManager.GetComponentData<Game.Prefabs.CarLaneData>(p).m_RoadTypes&N.RoadTypes.Car)!=0;
+ }
+ bool Conflict(Gate a,Gate b){
+  if(a.road==b.road)return true;
+  var delta=a.center-b.center;
+  if(delta.sqrMagnitude>=10000)return false;
+  if(EntityManager.HasComponent<N.Edge>(a.road)&&EntityManager.HasComponent<N.Edge>(b.road)){
+   var x=EntityManager.GetComponentData<N.Edge>(a.road);var y=EntityManager.GetComponentData<N.Edge>(b.road);
+   if((x.m_Start==y.m_Start||x.m_Start==y.m_End||x.m_End==y.m_Start||x.m_End==y.m_End)&&Mathf.Abs(Vector3.Dot(a.axis,b.axis))>.65f)return true;
+  }
+  if(Mathf.Abs(delta.y)>5)return false;
+  if(delta.sqrMagnitude<144)return true;
+  return Mathf.Abs(Vector3.Dot(a.axis,b.axis))>.9f&&Vector3.Cross(delta,a.axis).magnitude<8&&Vector3.Cross(delta,b.axis).magnitude<8;
  }
  internal Vector2 target;
  internal bool playing;
@@ -158,7 +219,8 @@ public partial class Tolls:GameSystemBase{
   }
   if(preview==null){note="No road nearby. Pick road and click closer.";return;}
   int found=gates.FindIndex(g=>g.road==preview.road);
-  if(found>=0){current=found;preview=null;note="Selected existing toll "+(found+1);return;}
+  if(found>=0){moving=null;current=found;preview=null;note="Selected existing toll "+(found+1);return;}
+  if(gates.Exists(o=>o!=moving&&Conflict(o,preview))){preview=null;moving=null;note="Toll nearby. Leave 100 m along this road.";return;}
   note=preview.lanes.Count+" lanes  /  "+(preview.compact?"Compact electronic site":"Choose booths or gantry");
  }
  internal void Controls(){
@@ -191,12 +253,12 @@ public partial class Tolls:GameSystemBase{
       foreach(bool flag in new[]{g.solar,g.office,g.pass,g.locals,g.green,g.returns,g.distance,g.congestion,g.enforce,g.weather,g.smart,g.peakExpress,g.maintenance})w.Write(flag);
      }
     }
-    if(System.IO.File.Exists(path))System.IO.File.Replace(path+".tmp",path,null);
+    if(System.IO.File.Exists(path))System.IO.File.Replace(path+".tmp",path,path+".bak");
     else System.IO.File.Move(path+".tmp",path);
     note="Saved local layout for "+cityName;return;
    }
    if(gates.Count>0){note="Restore only into an empty layout.";return;}
-   var pending=new List<Gate>();
+   int skipped=0;var pending=new List<Gate>();
    using(var r=new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
    using(var list=roads.ToEntityArray(Allocator.Temp)){
     int format=r.ReadInt32();if(format!=1&&format!=2)throw new System.IO.InvalidDataException();
@@ -207,22 +269,24 @@ public partial class Tolls:GameSystemBase{
      for(int i=0;i<list.Length;i++){
       if(Vector3.Distance(pt,Mid(EntityManager.GetComponentData<N.Curve>(list[i])))<.5f){g=Inspect(list[i]);if(g!=null)break;}
      }
-     if(g==null||pending.Exists(o=>o.road==g.road)){note="Road changed. No plazas restored.";return;}
+     if(g==null){note="Road changed. No plazas restored.";return;}
      g.canopy=r.ReadBoolean()&&!g.compact;g.upgrade=r.ReadBoolean();g.cash.Rush=r.ReadBoolean();g.cash.Discount=r.ReadBoolean();g.cash.Faults=r.ReadBoolean();
      for(int i=0;i<7;i++)g.cash.Prices[i]=Mathf.Clamp(r.ReadInt32(),0,999);
-     if(r.ReadInt32()!=g.lanes.Count){note="Lane count changed. No plazas restored.";return;}
-     foreach(var l in g.lanes)l.mode=Mathf.Clamp(r.ReadInt32(),0,format==1?3:5);
+     int saved=r.ReadInt32();if(saved!=g.lanes.Count&&saved!=g.oldCount){note="Lane count changed. No plazas restored.";return;}
+     var modes=new int[saved];for(int idx=0;idx<saved;idx++)modes[idx]=Mathf.Clamp(r.ReadInt32(),0,format==1?3:5);
+     for(int idx=0;idx<g.lanes.Count;idx++)g.lanes[idx].mode=modes[saved==g.lanes.Count?idx:g.lanes[idx].oldIndex];
      if(format==2){
       g.name=r.ReadString();if(g.name.Length>22)throw new System.IO.InvalidDataException();
       g.style=Mathf.Clamp(r.ReadInt32(),0,4);g.color=Mathf.Clamp(r.ReadInt32(),0,4);g.limit=Mathf.Clamp(r.ReadInt32(),10,100);
       g.solar=r.ReadBoolean();g.office=r.ReadBoolean();g.pass=r.ReadBoolean();g.locals=r.ReadBoolean();g.green=r.ReadBoolean();g.returns=r.ReadBoolean();
       g.distance=r.ReadBoolean();g.congestion=r.ReadBoolean();g.enforce=r.ReadBoolean();g.weather=r.ReadBoolean();g.smart=r.ReadBoolean();g.peakExpress=r.ReadBoolean();g.maintenance=r.ReadBoolean();
      }
-     foreach(var l in g.lanes)if(!l.manualOK&&(l.mode==1||l.mode==2))l.mode=0;g.Change(null,0);pending.Add(g);
+     foreach(var l in g.lanes)if(!l.manualOK&&(l.mode==1||l.mode==2))l.mode=0;g.Change(null,0);
+     if(pending.Exists(o=>Conflict(o,g)))skipped++;else pending.Add(g);
     }
     live=active;detail=quality;
    }
-   gates.AddRange(pending);current=0;preview=null;note="Restored "+pending.Count+" plazas.";
+   gates.AddRange(pending);current=0;preview=null;note="Restored "+pending.Count+" plazas. Nearby skipped: "+skipped;
   }catch(Exception ex){note="Layout unavailable: "+ex.GetType().Name;}
  }
  void Commands(){
@@ -230,17 +294,18 @@ public partial class Tolls:GameSystemBase{
   if(cmd==5||cmd==6){Layout(cmd==5);return;}if(cmd==1){Find();return;}
   if(cmd==7&&gates.Count>0){
    var cameras=World.GetExistingSystemManaged<Game.Rendering.CameraUpdateSystem>();
-   if(cameras==null||cameras.orbitCameraController==null){note="Use the regular city camera.";return;}
-   var orbit=cameras.orbitCameraController;
-   if(!object.ReferenceEquals(cameras.activeCameraController,orbit)){note="Switch to the regular city camera.";return;}
-   orbit.pivot=gates[current].center;orbit.zoom=Mathf.Min(orbit.zoom,110f);
+   var active=cameras?.activeCameraController;
+   if(active==null||(!object.ReferenceEquals(active,cameras.gamePlayController)&&!object.ReferenceEquals(active,cameras.orbitCameraController))){
+    note="Exit cinematic view to locate a plaza.";return;
+   }
+   active.pivot=gates[current].center;active.zoom=Mathf.Min(active.zoom,110f);
    note="Centered on toll "+(current+1);return;
   }
   if(cmd==4&&gates.Count>0){var old=gates[current];if(old.model!=null)UnityEngine.Object.Destroy(old.model);gates.RemoveAt(current);current=0;note="Plaza removed.";return;}
   if((cmd!=2&&cmd!=3&&cmd!=8)||preview==null)return;
   var g=Inspect(preview.road);preview=null;
   if(moving!=null&&!gates.Contains(moving)){moving=null;note="Original plaza unavailable.";return;}
-  if(g==null||(moving==null&&gates.Count>=12)||gates.Exists(o=>o.road==g.road||Vector3.Distance(g.center,o.center)<6)){note="Invalid site, nearby plaza or 12-plaza limit.";return;}
+  if(g==null||(moving==null&&gates.Count>=12)||gates.Exists(o=>o!=moving&&Conflict(o,g))){note="Check site, 100 m spacing and 12-plaza limit.";return;}
   g.Preset(cmd==2?1:cmd==8?4:0);
   if(moving!=null&&gates.Contains(moving)){
    g.Configure(moving);if(g.compact)g.office=false;g.Change(null,0);g.cash=moving.cash;g.credited=moving.credited;g.debited=moving.debited;g.pending=moving.pending+250;
@@ -363,6 +428,8 @@ public partial class Tolls:GameSystemBase{
  }
 }
 }
+
+
 
 
 

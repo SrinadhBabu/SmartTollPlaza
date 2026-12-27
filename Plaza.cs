@@ -358,13 +358,13 @@ public partial class Desk:MonoBehaviour {
    if(Btn(80,14,158,"Smart Toll Plaza",true)){shown=true;panel.x=Screen.width-488;panel.y=108;}
    if(!shown)return;
   }
-  Markers();
+  if(!picking)Markers();
   var ev=Event.current;
   if(picking){
    Fill(Screen.width/2-170,76,340,36,navy);Text(Screen.width/2-152,80,324,"Click a road   /   Right-click to cancel",15,true);
-   if(ev.type==EventType.KeyDown&&ev.keyCode==KeyCode.Escape){picking=false;ev.Use();}
+   if(ev.type==EventType.KeyDown&&ev.keyCode==KeyCode.Escape){picking=false;sys.moving=null;sys.note="Selection canceled.";ev.Use();}
    if(ev.type==EventType.MouseDown&&!panel.Contains(ev.mousePosition)&&ev.button<=1){
-    if(ev.button==0){sys.target=new Vector2(ev.mousePosition.x,Screen.height-ev.mousePosition.y);sys.command=1;}
+    if(ev.button==1){sys.moving=null;sys.note="Selection canceled.";}if(ev.button==0){sys.target=new Vector2(ev.mousePosition.x,Screen.height-ev.mousePosition.y);sys.command=1;}
     picking=false;ev.Use();
    }
   }
@@ -382,13 +382,17 @@ public partial class Desk:MonoBehaviour {
   Text(20,12,245,"Smart Toll Plaza",21,true);
 
   if(Btn(408,11,36,"X")){shown=picking=confirm=false;sys.moving=null;sys.preview=null;}
-  GUI.DragWindow(new Rect(0,0,397,44));
+  if(sys.preview==null&&sys.gates.Count>0&&Btn(265,11,132,more?"<   Main":"More tools   >",more)){
+   more=!more;page=offset=0;confirm=false;GUI.FocusControl(null);
+  }
+  // Keep the drag handle clear of both title-bar controls.
+  GUI.DragWindow(new Rect(0,0,255,44));
   Text(20,46,425,sys.note,13,false,true);
   if(sys.preview!=null){
    var site=sys.preview;
    int count=site.lanes.FindAll(l=>l.manualOK).Count;
    if(Btn(20,82,198,"Pick another road")){sys.preview=null;picking=true;return;}
-   if(Btn(226,82,218,"Cancel placement")){sys.preview=null;sys.note="Placement canceled.";return;}
+   if(Btn(226,82,218,"Cancel placement")){sys.preview=null;sys.moving=null;sys.note="Placement canceled.";return;}
    Text(20,140,420,sys.moving!=null?"Move plaza  /  $250":"Build plaza  /  "+Cash(500*site.lanes.Count),20,true);
    Text(20,176,424,site.lanes.Count+" lanes    /    "+count+" eligible for barriers",15,false,true);
    if(count>0&&Btn(20,228,135,"Manual",true)){sys.command=2;more=false;page=offset=0;}
@@ -422,7 +426,7 @@ public partial class Desk:MonoBehaviour {
   }
   var g=sys.gates[sys.current];var a=g.cash;
   string[] tabs=more?new[]{"Design","Traffic","Passes","Reports","Network"}:new[]{"Overview","Money","Lanes","Rates","Settings"};
-  if(Btn(265,11,132,more?"<   Main":"More tools   >")){more=!more;page=0;confirm=false;}
+
   for(int i=0;i<5;i++)if(Btn(20+i*86,128,80,tabs[i],page==i)){page=i;confirm=false;}
   if(more)Extra(g);else if(page==0){
    Metric(0,0,"TODAY   /   VEHICLES",a.TodayCount);Metric(1,0,"TODAY   /   INCOME  $",a.Today);
@@ -479,6 +483,8 @@ public partial class Desk:MonoBehaviour {
  }
 }
 }
+
+
 
 
 
