@@ -291,7 +291,7 @@ public partial class Desk:MonoBehaviour {
    if(g.model==null){if(!EnsureFinish())return;try{Build(g);}catch(System.Exception ex){Debug.LogWarning("Toll model failed: "+ex);sys.note="Rendering unavailable. Marker active.";if(g.model!=null)Destroy(g.model);g.model=new GameObject("Marker only");continue;}}
    if(!g.model.activeSelf)g.model.SetActive(true);
    foreach(var l in g.lanes){
-    bool open=l.arm==null||l.relief||l.openUntil>sys.tick;
+    bool open=!l.blocked&&(l.arm==null||l.relief||l.openUntil>sys.tick);
     if(l.reader!=null)Paint(l.reader,l.paidUntil>sys.tick?new Color(.2f,5,1):l.service?gold:teal);
     if(l.downlight!=null)l.downlight.enabled=sys.night&&sys.detail>0&&Vector3.Distance(cam.transform.position,l.center)<(sys.detail==2?460:230);
     if(l.arrow!=null&&l.arrow.activeSelf!=open){l.arrow.SetActive(open);l.cross.SetActive(!open);}
@@ -337,7 +337,7 @@ public partial class Desk:MonoBehaviour {
    if(shown&&panel.Contains(new Vector2(x,y-38)))continue;
    Fill(x-2,y-24,4,24,mint);Fill(x-5,y-4,10,8,mint);
    if(Btn(x-47,y-54,94,g.name.Length<=10?g.name:"TOLL  "+(i+1),shown&&sys.current==i)){
-    if(!shown){panel.x=Screen.width-488;panel.y=108;}
+    if(!shown)OpenPanel();
     shown=true;more=false;sys.moving=null;sys.current=i;offset=page=0;picking=confirm=false;sys.preview=null;sys.note="Selected toll "+(i+1);
    }
   }
@@ -351,11 +351,66 @@ public partial class Desk:MonoBehaviour {
    Fill(x-60,y-47,120,32,navy);Text(x-44,y-45,108,"NEW SITE",15,true);
   }
  }
+ const string pref="SmartTollPlaza.Launcher.";
+ bool loaded,dragging,placed;
+ Vector2 anchor,down,grab;
+ void SavePosition(){
+  PlayerPrefs.SetFloat(pref+"x",anchor.x);
+  PlayerPrefs.SetFloat(pref+"y",anchor.y);
+  PlayerPrefs.Save();
+ }
+ void OpenPanel(){
+  if(!placed){
+   panel.x=anchor.x>.5f?Screen.width-panel.width-24:24;
+   panel.y=(Screen.height-panel.height)*.5f;
+   placed=true;
+  }
+  shown=true;
+ }
+ void Launcher(){
+  if(!loaded){
+   anchor=new Vector2(Mathf.Clamp01(PlayerPrefs.GetFloat(pref+"x",0)),Mathf.Clamp01(PlayerPrefs.GetFloat(pref+"y",.5f)));
+   loaded=true;
+  }
+  var e=Event.current;
+  int id=GUIUtility.GetControlID(675414,FocusType.Passive);
+  float dx=Mathf.Max(1,Screen.width-128),dy=Mathf.Max(1,Screen.height-48);
+  var r=new Rect(8+anchor.x*dx,8+anchor.y*dy,112,32);
+  var m=e.mousePosition;
+  bool hover=r.Contains(m);
+  switch(e.GetTypeForControl(id)){
+   case EventType.MouseDown:
+    if(!hover||GUIUtility.hotControl!=0)break;
+    if(e.button==1){anchor=new Vector2(0,.5f);placed=false;e.Use();SavePosition();}
+    else if(e.button==0){GUIUtility.hotControl=id;down=m;grab=m-r.position;dragging=false;e.Use();}
+    break;
+   case EventType.MouseDrag:
+   case EventType.MouseUp:
+    if(GUIUtility.hotControl!=id||e.button!=0)break;
+    bool release=e.type==EventType.MouseUp;
+    dragging|=(m-down).sqrMagnitude>=25;
+    if(dragging)anchor=new Vector2(Mathf.Clamp01((m.x-grab.x-8)/dx),Mathf.Clamp01((m.y-grab.y-8)/dy));
+    e.Use();
+    if(release){
+     GUIUtility.hotControl=0;
+     if(dragging){placed=false;SavePosition();}
+     else if(hover)OpenPanel();
+    }
+    break;
+   case EventType.Ignore:
+    if(GUIUtility.hotControl==id)GUIUtility.hotControl=0;
+    break;
+  }
+  if(e.type!=EventType.Repaint)return;
+  Fill(r.x,r.y,r.width,r.height,hover?card:navy);
+  for(int i=0;i<6;i++)Fill(r.x+9+i%2*5,r.y+10+i/2*5,3,3,mint);
+  Text(r.x+24,r.y+2,87,"Toll Plaza",14,true);
+ }
  void OnGUI(){
   if(sys==null)return;
   if(label==null)label=new GUIStyle(GUI.skin.label){clipping=TextClipping.Clip,wordWrap=false};
   if(!shown){
-   if(Btn(80,14,158,"Smart Toll Plaza",true)){shown=true;panel.x=Screen.width-488;panel.y=108;}
+   Launcher();
    if(!shown)return;
   }
   if(!picking)Markers();
@@ -452,7 +507,7 @@ public partial class Desk:MonoBehaviour {
    for(int i=offset;i<System.Math.Min(offset+5,g.lanes.Count);i++){
     var l=g.lanes[i];int y=249+38*(i-offset);
     Text(22,y,60,(i+1).ToString("00"),15,true);Text(103,y,65,l.queue.ToString());Text(181,y,75,l.traffic.ToString());
-    if(Btn(260,y,184,(l.service?"Service":l.relief?"Auto relief":modes[l.mode])+(l.manualOK?"  >":"  /  restricted"),l.mode==1))g.Change(l,l.manualOK?(l.mode+1)%6:l.mode==0?3:(l.mode+1)%6);
+    if(Btn(260,y,184,(l.blocked?"Closed":l.service?"Service":l.relief?"Auto relief":modes[l.mode])+(l.manualOK?"  >":"  /  restricted"),l.mode==1))g.Change(l,l.manualOK?(l.mode+1)%6:l.mode==0?3:(l.mode+1)%6);
    }
    if(g.lanes.Count>5&&Btn(20,449,424,"Next lanes   "+(offset+1)+" - "+Mathf.Min(offset+5,g.lanes.Count)+" of "+g.lanes.Count))offset=offset+5>=g.lanes.Count?0:offset+5;
    if(g.lanes.Count<=5)Text(20,448,420,"Bus pass exempts buses. Express has no speed cap.",13,false,true);
@@ -483,6 +538,8 @@ public partial class Desk:MonoBehaviour {
  }
 }
 }
+
+
 
 
 

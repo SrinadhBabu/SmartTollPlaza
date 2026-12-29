@@ -7,10 +7,12 @@ using UnityEngine;
 using N=Game.Net;
 using V=Game.Vehicles;
 using Money=Game.City.PlayerMoney;
-[assembly:System.Reflection.AssemblyVersion("0.9.7.0")]
+[assembly:System.Reflection.AssemblyVersion("0.9.9.0")]
 namespace SmartTollPlaza {
 public class Mod:Game.Modding.IMod{
  public void OnLoad(UpdateSystem u){
+  u.UpdateBefore<BeforeTraffic,Game.Simulation.CarNavigationSystem>(SystemUpdatePhase.GameSimulation);
+  u.UpdateAfter<AfterTraffic,Game.Simulation.CarNavigationSystem>(SystemUpdatePhase.GameSimulation);
   u.UpdateAt<TollControls>(SystemUpdatePhase.UIUpdate);
   u.UpdateBefore<Tolls,Game.Simulation.CarMoveSystem>(SystemUpdatePhase.GameSimulation);
   u.UpdateAfter<Release,Game.Simulation.CarMoveSystem>(SystemUpdatePhase.GameSimulation);
@@ -23,18 +25,18 @@ public partial class TollControls:GameSystemBase{
 public partial class Release:GameSystemBase{
  protected override void OnUpdate(){World.GetExistingSystemManaged<Tolls>()?.Undo();}
 }
-public class Lane {
+public class Lane { public float fraction;public bool blocked;
  public Renderer reader;public int paidUntil;public bool? state; public bool relief,service;public int until; public GameObject arrow,cross,rearGo,rearStop;
  public int oldIndex; public bool manualOK;public bool both;public Entity id;public Vector3 center,forward;public int mode,queue,openUntil,traffic;public Transform arm;public Renderer lamp;public Light downlight;
 }
-public class Gate {
+public partial class Gate {
  public string name="Plaza";public int fallback,style,color,limit=30,pending;
  public bool solar,office,pass,locals,green,returns,distance,congestion,enforce,weather=true,smart=true,peakExpress,maintenance;
  public int Staff{get{int staff=office?24:0;foreach(var l in lanes)if(l.mode==1||l.mode==2)staff+=24;return staff;}}
  public int Power=>lanes.Count*(solar?1:4);
  public int Maintenance=>lanes.Count*8+(upgrade&&canopy?12:0);
  public void Configure(Gate src){
-  name=src.name;style=src.style;color=src.color;limit=src.limit;
+  adaptive=src.adaptive;routing=src.routing;incidents=src.incidents;priority=src.priority;calendar=src.calendar;inspection=src.inspection;name=src.name;style=src.style;color=src.color;limit=src.limit;
   solar=src.solar;office=src.office;pass=src.pass;locals=src.locals;green=src.green;returns=src.returns;
   distance=src.distance;congestion=src.congestion;enforce=src.enforce;weather=src.weather;smart=src.smart;
   peakExpress=src.peakExpress;maintenance=src.maintenance;upgrade=src.upgrade;
@@ -94,9 +96,9 @@ public partial class Tolls:GameSystemBase{
  }
  public static void Hide(){if(ui!=null)UnityEngine.Object.Destroy(ui.gameObject);ui=null;}
  protected override void OnGameLoadingComplete(Colossal.Serialization.Entities.Purpose p,GameMode m){
-  base.OnGameLoadingComplete(p,m);playing=m==GameMode.Game;note="Choose Pick road, then click a road.";ClearModels();cityName="";Hide();caps.Clear();gates.Clear();moving=null;trips.Clear();preview=null;current=tick=command=0;live=true;fault=false;bankStatus="Waiting for simulation";balance=0;deposited=0;
+  base.OnGameLoadingComplete(p,m);playing=m==GameMode.Game;note="Choose Pick road, then click a road.";ClearModels();applied.Clear();patches.Clear();cityName="";Hide();caps.Clear();gates.Clear();moving=null;trips.Clear();preview=null;current=tick=command=0;live=true;fault=false;bankStatus="Waiting for simulation";balance=0;deposited=0;
  }
- protected override void OnDestroy(){Undo();ClearModels();Hide();base.OnDestroy();}
+ protected override void OnDestroy(){RestoreBlocks();Undo();ClearModels();Hide();base.OnDestroy();}
  internal void Undo(){
   foreach(var x in caps)if(EntityManager.HasComponent<V.CarNavigation>(x.e)){
    var n=EntityManager.GetComponentData<V.CarNavigation>(x.e);
@@ -153,7 +155,7 @@ public partial class Tolls:GameSystemBase{
     float dir=Vector3.Dot(tangent,g.axis);
     if(Mathf.Abs(dir)<.85f||Mathf.Abs(p.y-g.center.y)>5||row.Exists(x=>x.id==original.id||Vector3.Distance(x.center,p)<1.4f))continue;
     bool manual=original.manualOK&&Mathf.Min(Mathf.Abs(a),Mathf.Abs(b))>=8;
-    row.Add(new Lane{id=original.id,oldIndex=original.oldIndex,center=p,forward=dir<0?-g.axis:g.axis,both=original.both,manualOK=manual});
+    row.Add(new Lane{fraction=f,id=original.id,oldIndex=original.oldIndex,center=p,forward=dir<0?-g.axis:g.axis,both=original.both,manualOK=manual});
     points+=100+(manual?1:0);
    }
    if(points>score){score=points;best=row;}
@@ -243,14 +245,14 @@ public partial class Tolls:GameSystemBase{
    if(save){
     if(gates.Count==0){note="Place a plaza first.";return;}
     using(var w=new System.IO.BinaryWriter(System.IO.File.Create(path+".tmp"))){
-     w.Write(2);w.Write(gates.Count);w.Write(live);w.Write(detail);
+     w.Write(3);w.Write(gates.Count);w.Write(live);w.Write(detail);
      foreach(var g in gates){
       var anchor=Mid(EntityManager.GetComponentData<N.Curve>(g.road));w.Write(anchor.x);w.Write(anchor.y);w.Write(anchor.z);w.Write(g.canopy);w.Write(g.upgrade);
       w.Write(g.cash.Rush);w.Write(g.cash.Discount);w.Write(g.cash.Faults);
       foreach(int price in g.cash.Prices)w.Write(price);
       w.Write(g.lanes.Count);foreach(var l in g.lanes)w.Write(l.mode);
       w.Write(g.name);w.Write(g.style);w.Write(g.color);w.Write(g.limit);
-      foreach(bool flag in new[]{g.solar,g.office,g.pass,g.locals,g.green,g.returns,g.distance,g.congestion,g.enforce,g.weather,g.smart,g.peakExpress,g.maintenance})w.Write(flag);
+      foreach(bool flag in new[]{g.solar,g.office,g.pass,g.locals,g.green,g.returns,g.distance,g.congestion,g.enforce,g.weather,g.smart,g.peakExpress,g.maintenance,g.adaptive,g.routing,g.incidents,g.priority,g.calendar,g.inspection})w.Write(flag);
      }
     }
     if(System.IO.File.Exists(path))System.IO.File.Replace(path+".tmp",path,path+".bak");
@@ -261,7 +263,7 @@ public partial class Tolls:GameSystemBase{
    int skipped=0;var pending=new List<Gate>();
    using(var r=new System.IO.BinaryReader(System.IO.File.OpenRead(path)))
    using(var list=roads.ToEntityArray(Allocator.Temp)){
-    int format=r.ReadInt32();if(format!=1&&format!=2)throw new System.IO.InvalidDataException();
+    int format=r.ReadInt32();if(format<1||format>3)throw new System.IO.InvalidDataException();
     int count=r.ReadInt32();bool active=format==1?live:r.ReadBoolean();int quality=format==1?detail:Mathf.Clamp(r.ReadInt32(),0,2);if(count<1||count>12)throw new System.IO.InvalidDataException();
     for(int j=0;j<count;j++){
      Vector3 pt=new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
@@ -275,11 +277,11 @@ public partial class Tolls:GameSystemBase{
      int saved=r.ReadInt32();if(saved!=g.lanes.Count&&saved!=g.oldCount){note="Lane count changed. No plazas restored.";return;}
      var modes=new int[saved];for(int idx=0;idx<saved;idx++)modes[idx]=Mathf.Clamp(r.ReadInt32(),0,format==1?3:5);
      for(int idx=0;idx<g.lanes.Count;idx++)g.lanes[idx].mode=modes[saved==g.lanes.Count?idx:g.lanes[idx].oldIndex];
-     if(format==2){
+     if(format>=2){
       g.name=r.ReadString();if(g.name.Length>22)throw new System.IO.InvalidDataException();
       g.style=Mathf.Clamp(r.ReadInt32(),0,4);g.color=Mathf.Clamp(r.ReadInt32(),0,4);g.limit=Mathf.Clamp(r.ReadInt32(),10,100);
       g.solar=r.ReadBoolean();g.office=r.ReadBoolean();g.pass=r.ReadBoolean();g.locals=r.ReadBoolean();g.green=r.ReadBoolean();g.returns=r.ReadBoolean();
-      g.distance=r.ReadBoolean();g.congestion=r.ReadBoolean();g.enforce=r.ReadBoolean();g.weather=r.ReadBoolean();g.smart=r.ReadBoolean();g.peakExpress=r.ReadBoolean();g.maintenance=r.ReadBoolean();
+      g.distance=r.ReadBoolean();g.congestion=r.ReadBoolean();g.enforce=r.ReadBoolean();g.weather=r.ReadBoolean();g.smart=r.ReadBoolean();g.peakExpress=r.ReadBoolean();g.maintenance=r.ReadBoolean();if(format>=3){g.adaptive=r.ReadBoolean();g.routing=r.ReadBoolean();g.incidents=r.ReadBoolean();g.priority=r.ReadBoolean();g.calendar=r.ReadBoolean();g.inspection=r.ReadBoolean();}
      }
      foreach(var l in g.lanes)if(!l.manualOK&&(l.mode==1||l.mode==2))l.mode=0;g.Change(null,0);
      if(pending.Exists(o=>Conflict(o,g)))skipped++;else pending.Add(g);
@@ -336,15 +338,15 @@ public partial class Tolls:GameSystemBase{
  }
  void Scan(Gate g,DateTime date){
   g.cash.Cycle(date,g.Cost);if(g.pending>0){g.cash.Spend(g.pending);g.pending=0;}
-  bool busy=g.queue>=3;g.queue=0;
+  g.Demand(date,tick);bool busy=g.queue>=3;g.queue=0;
   bool morning=date.Hour>=7&&date.Hour<10,evening=date.Hour>=16&&date.Hour<19;
   long minute=date.Ticks/TimeSpan.TicksPerMinute;
   int index=0;
   foreach(var l in g.lanes){
-   if(g.smart&&l.queue>=3)l.until=tick+240;
+   if(g.smart&&(l.queue>=(g.weekend?2:3)||busy&&l.queue>0||tick<g.breakdownEnd))l.until=tick+240;
    bool inbound=Vector3.Dot(l.forward,g.lanes[0].forward)>0;
    l.service=g.maintenance&&date.Hour==2&&(date.Day%g.lanes.Count)==index++;
-   l.relief=l.service||(g.smart&&tick<l.until)||(g.peakExpress&&(inbound?morning:evening));
+   l.relief=l.service||l.blocked||tick<g.priorityEnd||(g.smart&&tick<l.until)||(g.peakExpress&&(inbound?morning:evening));
    l.queue=0;var objects=EntityManager.GetBuffer<N.LaneObject>(l.id,true);
    for(int i=0;i<objects.Length;i++){
     Entity e=objects[i].m_LaneObject;
@@ -353,12 +355,27 @@ public partial class Tolls:GameSystemBase{
     Visit v;if(!g.visits.TryGetValue(e,out v)){bool reverse=l.both&&d<0;v=new Visit(reverse?-d:d);v.reverse=reverse;g.visits[e]=v;}if(v.reverse)d=-d;
     if(v.seen==tick)continue;v.seen=tick;
     if(v.paid){if(d<0&&d> -18)l.openUntil=tick+32;continue;}
-    int k=Kind(e);bool manual=!l.relief&&(l.mode==1||l.mode==2&&k>=4);
+    int k=Kind(e);
+    if(k==6&&g.priority&&d>0&&d<65){
+     if(tick>=g.priorityEnd)g.priorityCalls++;
+     g.priorityEnd=tick+120;
+     foreach(var lane in g.lanes){lane.relief=true;lane.openUntil=tick+120;}
+    }
+    if(!v.screened&&d>=0&&d<32&&k!=6&&l.manualOK&&!l.service&&l.mode!=3&&l.mode!=5&&!l.blocked){
+     v.screened=true;
+     if(g.inspection&&l.mode==2&&k>=4&&HeavyLoad(e)){v.inspect=true;g.inspected++;}
+     if(g.incidents&&tick>=g.nextIncident&&d>6&&((uint)(e.Index*397^e.Version^date.DayOfYear)%500)==0){
+      v.recovery=tick+160;g.breakdownEnd=v.recovery;g.nextIncident=tick+2400;g.incidentsSeen++;
+     }
+    }
+    if(g.incidents&&tick<v.recovery&&tick>=g.priorityEnd&&d>0&&!l.blocked)Restrict(e,0);
+    bool check=g.inspection&&v.inspect&&l.mode==2&&!l.service&&!l.blocked&&tick>=g.priorityEnd;
+    bool manual=check||!l.relief&&(l.mode==1||l.mode==2&&k>=4);
     if(d>0&&d<32&&k!=6&&!manual&&l.mode!=3&&l.mode!=5&&!l.service)
      Restrict(e,g.limit/3.6f*(g.weather&&wet?.7f:1f)*(busy&&g.smart?.8f:1f));
     if(d>=0&&d<32&&k!=6){
      if(EntityManager.HasComponent<Game.Objects.Moving>(e)&&Unity.Mathematics.math.lengthsq(EntityManager.GetComponentData<Game.Objects.Moving>(e).m_Velocity)<4)l.queue++;
-     if(manual){Restrict(e,Math.Min(v.Limit(d,tick,g.upgrade?24:48),g.limit/3.6f*(g.weather&&wet?.7f:1f)));if(v.ready)l.openUntil=tick+45;}
+     if(manual){Restrict(e,Math.Min(v.Limit(d,tick,check?112:g.upgrade?24:48),g.limit/3.6f*(g.weather&&wet?.7f:1f)));if(v.ready)l.openUntil=tick+45;}
      else if(d<30)l.openUntil=tick+80;
     }
     if(k==6&&d<32)l.openUntil=tick+60;
@@ -380,7 +397,7 @@ public partial class Tolls:GameSystemBase{
      }
      if(trips.Count>=65536)trips.Clear();
      trips[e]=new Trip{meter=meter,road=g.road,minute=minute,point=g.center,direction=dir};
-     bool free=l.mode==3||l.service||(l.mode==4&&k==3);
+     bool free=l.blocked||l.mode==3||l.service||(l.mode==4&&k==3);
      int fare=g.cash.Pay(key,free?6:k,date.Hour,!manual&&g.cash.Faults&&(e.Index+date.Day)%100==0,g,g.locals&&Local(e),g.green&&Electric(e),back,km,busy);
      if(fare>0){g.cash.Handle(manual);l.paidUntil=tick+30;}
     }
@@ -396,7 +413,7 @@ public partial class Tolls:GameSystemBase{
   try{
    Undo();tick++;
    var clock=World.GetExistingSystemManaged<Game.Simulation.TimeSystem>();if(clock==null)return;now=clock.GetCurrentDateTime();night=now.Hour<6||now.Hour>=18;
-   if(gates.Count==0)return;
+   if(tick%256==1)Routes();if(gates.Count==0)return;
    var climate=World.GetExistingSystemManaged<Game.Simulation.ClimateSystem>();wet=climate!=null&&climate.precipitation.value>.1f;
    var city=World.GetExistingSystemManaged<Game.Simulation.CitySystem>();
    Entity account=city==null?Entity.Null:city.City;
@@ -424,10 +441,12 @@ public partial class Tolls:GameSystemBase{
     g.credited+=(long)afterGross-before;g.debited+=(long)afterGross-balance;deposited+=(long)balance-before;
     if((long)balance-before!=gross-fees)bankStatus="City balance limit";
    }
-  }catch(Exception err){fault=true;Undo();live=false;note="Tolls paused • "+err.GetType().Name;Debug.LogWarning("Smart Toll Plaza paused: "+err);}
+  }catch(Exception err){fault=true;Undo();Routes(true);live=false;note="Tolls paused • "+err.GetType().Name;Debug.LogWarning("Smart Toll Plaza paused: "+err);}
  }
 }
 }
+
+
 
 
 

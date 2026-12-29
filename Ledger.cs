@@ -44,7 +44,7 @@ public sealed class Account {
   if(type==6||Prices[type]==0){Free++;return 0;}
   if(failed){Failures++;if(!site.enforce)return 0;}
   int fee=Prices[type]+distance;
-  if(site.congestion&&busy)fee=(fee*3+1)/2;
+  if(site.adaptive)fee=(fee*(100+site.pricePercent)+50)/100;else if(site.congestion&&busy)fee=(fee*3+1)/2;
   if(site.locals&&resident)fee=(fee*4+4)/5;
   if(site.green&&ev)fee=(fee*3+3)/4;
   if(site.returns&&returning)fee=(fee+1)/2;
@@ -67,7 +67,7 @@ public sealed class Account {
 }
 public class Visit {
  public int seen,start=-1;
- public bool paid,reverse,ready;
+ public bool paid,reverse,ready,screened,inspect;public int recovery;
  public float last;
  public Visit(float d){last=d;paid=d<0;}
  public bool Crossing(float d){
@@ -84,6 +84,7 @@ public class Visit {
  }
 }
 }
+
 
 
 

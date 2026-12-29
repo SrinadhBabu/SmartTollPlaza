@@ -8,7 +8,7 @@ if(!(Test-Path "$m\Game.dll")){throw "Missing game assemblies. Specify -Managed 
 New-Item Package -ItemType Directory -Force | Out-Null
 Add-Type -Path "$PSHOME\Microsoft.CodeAnalysis.dll","$PSHOME\Microsoft.CodeAnalysis.CSharp.dll"
 $r=[Microsoft.CodeAnalysis.MetadataReference[]]@(Get-ChildItem $m -Filter *.dll |Where-Object BaseName -Match '^(Game|System|System.Core|netstandard|mscorlib|UnityEngine.*|Unity.Entities|Unity.Collections|Unity.Mathematics|Unity.Burst|Unity.RenderPipelines.*|Colossal.*)$'|ForEach-Object {[Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($_.FullName)})
-$t=[Microsoft.CodeAnalysis.SyntaxTree[]]@('Ledger.cs','System.cs','Plaza.cs','Network.cs'|ForEach-Object {[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText((Join-Path $PWD $_)))})
+$t=[Microsoft.CodeAnalysis.SyntaxTree[]]@('Traffic.cs','Ledger.cs','System.cs','Plaza.cs','Network.cs'|ForEach-Object {[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText((Join-Path $PWD $_)))})
 $o=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary).WithOptimizationLevel([Microsoft.CodeAnalysis.OptimizationLevel]::Release).WithDeterministic($true)
 $c=[Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create('SmartTollPlaza',$t,$r,$o)
 $b=[IO.MemoryStream]::new()
@@ -24,6 +24,7 @@ $e.Diagnostics|Where-Object Severity -ne Hidden|ForEach-Object {$_.ToString()}
 if(!$e.Success){throw 'Build failed'}
 [IO.File]::WriteAllBytes("$PWD\Package\SmartTollPlaza.dll",$b.ToArray())
 $b.Dispose()
+
 
 
 

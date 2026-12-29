@@ -2,6 +2,38 @@ using UnityEngine;
 using System.Collections.Generic;
 namespace SmartTollPlaza {
 public partial class Desk {
+ bool operations;
+ int chosen;
+ void TrafficPanel(Gate g){
+  if(Btn(20,169,205,"Approach",!operations))operations=false;
+  if(Btn(235,169,209,"Simulation",operations))operations=true;
+  if(!operations){
+   Text(20,208,260,"Approach   "+g.limit+" km/h",15,true);
+   if(Btn(290,207,70,"-"))g.limit=Mathf.Max(10,g.limit-10);
+   if(Btn(370,207,74,"+"))g.limit=Mathf.Min(100,g.limit+10);
+   g.weather=Switch(246,"Wet weather   /   slow by 30%",g.weather);
+   g.smart=Switch(286,"Smart queue relief",g.smart);
+   g.peakExpress=Switch(326,"Peak auto pass by direction",g.peakExpress);
+   g.maintenance=Switch(366,"Rotate a free lane at 02:00",g.maintenance);
+   Text(20,406,420,"Peak hours 07-10 and 16-19    /    Queue "+g.queue,13);
+   if(Btn(20,447,424,"Copy traffic report for feedback")){
+    try{GUIUtility.systemCopyBuffer=g.Report(sys.tick);sys.note="Report copied. Paste it in the mod discussion.";}
+    catch(System.Exception){sys.note="Clipboard unavailable.";}
+   }
+   return;
+  }
+  g.routing=Switch(205,"Route cost by fare and queue (beta)",g.routing);
+  g.adaptive=Switch(241,"Adaptive fare   +"+g.pricePercent+"%",g.adaptive);
+  g.incidents=Switch(277,"Breakdowns   /   "+(sys.tick<g.breakdownEnd?"Recovering":g.incidentsSeen+" events"),g.incidents);
+  g.priority=Switch(313,"Emergency priority   /   "+g.priorityCalls,g.priority);
+  g.calendar=Switch(349,"Weekend and holiday relief",g.calendar);
+  g.inspection=Switch(385,"Freight checks   /   "+g.inspected,g.inspection);
+  if(g.lanes.Count==0)return;
+  chosen=Mathf.Clamp(chosen,0,g.lanes.Count-1);
+  if(Btn(20,424,118,"Lane "+(chosen+1)+"  >"))chosen=(chosen+1)%g.lanes.Count;
+  if(Btn(144,424,300,g.closed<0?"Request closure (beta)":"Reopen lane "+(g.closed+1)))g.closed=g.closed<0?chosen:-1;
+  Text(20,460,424,g.closed<0?"Closure requires a parallel lane. Session only.":g.lanes[g.closed].blocked?"Merge requested. Remaining traffic passes free.":"Waiting for a safe parallel lane or priority to end.",12,false,true);
+ }
  bool more;
  int report,rank;
  readonly Color[] paints={teal,new Color(.15f,.38f,.15f),new Color(.09f,.22f,.55f),new Color(.62f,.17f,.08f),ink};
@@ -80,22 +112,14 @@ public partial class Desk {
     sys.moving=g;picking=true;sys.note="Click the new road and choose its payment layout.";
    }
   }else if(page==1){
-   Text(20,176,260,"Approach    "+g.limit+" km/h",16,true);
-   if(Btn(290,174,70,"-"))g.limit=Mathf.Max(10,g.limit-10);
-   if(Btn(370,174,74,"+"))g.limit=Mathf.Min(100,g.limit+10);
-   g.weather=Switch(218,"Wet weather   /   reduce speed 30%",g.weather);
-   g.smart=Switch(261,"Auto pass at 3 queued vehicles",g.smart);
-   g.peakExpress=Switch(304,"Peak auto pass by direction",g.peakExpress);
-   g.maintenance=Switch(347,"Rotate one free lane for service at 02:00",g.maintenance);
-   Text(20,391,424,"07–10 first lane direction, 16–19 opposite direction.",13,false,true);
-   Row(435,sys.wet?"Wet conditions":"Dry conditions",g.lanes.FindAll(x=>x.relief).Count+" gates released");
+   TrafficPanel(g);
   }else if(page==2){
    g.pass=Switch(172,"Monthly car/taxi cap   /   10 base fares",g.pass);
    g.locals=Switch(213,"Resident discount   /   20%",g.locals);
    g.green=Switch(254,"Electric vehicles   /   25%",g.green);
    g.returns=Switch(295,"Opposite return within 24 h   /   50%",g.returns);
    g.distance=Switch(336,"Odometer $1/km   /   direct fallback "+g.fallback,g.distance);
-   g.congestion=Switch(377,"Queue of 3 or more   /   +50%",g.congestion);
+   g.congestion=Switch(377,g.adaptive?"Fixed surcharge (overridden)":"Queue of 3 or more   /   +50%",g.congestion);
    g.enforce=Switch(418,"Simulated failed payment   /   fine $25",g.enforce);
    Text(20,458,420,"Failures "+a.Failures+"     Fines "+Cash(a.Fines)+"     Pass uses "+a.Passes,13,false,true);
   }else if(page==3){
@@ -139,3 +163,4 @@ public partial class Desk {
  }
 }
 }
+
